@@ -1,0 +1,4 @@
+/teampulse
+*.db
+*.db-shm
+*.db-wal

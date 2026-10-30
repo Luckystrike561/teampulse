@@ -1,0 +1,78 @@
+package collector
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"go.uber.org/mock/gomock"
+
+	"github.com/Luckystrike561/teampulse/internal/model"
+)
+
+func TestCollector_Sync(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.October, 20, 12, 0, 0, 0, time.UTC)
+	errGitHub := errors.New("github down")
+	pr := &model.PullRequest{ID: "PR_1"}
+
+	cases := []struct {
+		name    string
+		setup   func(source *MockSource, store *MockStore)
+		want    int
+		wantErr error
+	}{
+		{
+			name: "Success first sync reads history a week at a time",
+			setup: func(source *MockSource, store *MockStore) {
+				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(time.Time{}, nil)
+				gomock.InOrder(
+					source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", now.Add(-10*24*time.Hour), now.Add(-3*24*time.Hour)).
+						Return([]*model.PullRequest{pr}, nil),
+					store.EXPECT().UpsertPullRequests(gomock.Any(), []*model.PullRequest{pr}).Return(nil),
+					store.EXPECT().UpsertSyncedUntil(gomock.Any(), "org:acme", now.Add(-3*24*time.Hour)).Return(nil),
+					source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", now.Add(-3*24*time.Hour), now).Return(nil, nil),
+					store.EXPECT().UpsertPullRequests(gomock.Any(), gomock.Len(0)).Return(nil),
+					store.EXPECT().UpsertSyncedUntil(gomock.Any(), "org:acme", now).Return(nil),
+				)
+			},
+			want: 1,
+		},
+		{
+			name: "Success later sync resumes with an overlap",
+			setup: func(source *MockSource, store *MockStore) {
+				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil)
+				source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", now.Add(-time.Hour-overlap), now).Return(nil, nil)
+				store.EXPECT().UpsertPullRequests(gomock.Any(), gomock.Len(0)).Return(nil)
+				store.EXPECT().UpsertSyncedUntil(gomock.Any(), "org:acme", now).Return(nil)
+			},
+		},
+		{
+			name: "Error GitHub failure keeps the progress already stored",
+			setup: func(source *MockSource, store *MockStore) {
+				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil)
+				source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", gomock.Any(), gomock.Any()).Return(nil, errGitHub)
+			},
+			wantErr: errGitHub,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl := gomock.NewController(t)
+			source, store := NewMockSource(ctrl), NewMockStore(ctrl)
+			c.setup(source, store)
+			collector := NewCollector(source, store, "org:acme",
+				WithHistory(10*24*time.Hour), WithClock(func() time.Time { return now }))
+
+			got, err := collector.Sync(context.Background())
+
+			assert.ErrorIs(t, err, c.wantErr)
+			assert.Equal(t, c.want, got)
+		})
+	}
+}

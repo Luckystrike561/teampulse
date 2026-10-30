@@ -1,0 +1,81 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Luckystrike561/teampulse/internal/model"
+)
+
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
+	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+
+	return store
+}
+
+func TestStore_UpsertPullRequests(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	created := time.Date(2026, time.October, 5, 9, 0, 0, 0, time.UTC)
+	open := &model.PullRequest{
+		ID: "PR_1", Repo: "acme/api", Number: 1, Title: "Open", Author: "ann",
+		State: model.PullRequestStateOpen, Checks: model.CheckStatePending, IsDraft: true,
+		CreatedAt: created, UpdatedAt: created.AddDate(0, 0, -30),
+		PendingReviewers: []string{"bob"},
+		Events:           []model.Event{{At: created, Kind: model.EventKindCommit, Actor: "ann"}},
+	}
+	merged := &model.PullRequest{
+		ID: "PR_2", Repo: "acme/api", Number: 2, Title: "Merged", Author: "bob",
+		State: model.PullRequestStateMerged, Checks: model.CheckStateSuccess,
+		CreatedAt: created, ReadyAt: created, MergedAt: created.Add(time.Hour), UpdatedAt: created.Add(time.Hour),
+		Additions: 3, Deletions: 1, ChangedFiles: 1,
+		Events: []model.Event{
+			{
+				At: created.Add(30 * time.Minute), Kind: model.EventKindReviewed,
+				Actor: "ann", Subject: model.ReviewVerdictApproved,
+			},
+			{At: created.Add(time.Hour), Kind: model.EventKindMerged, Actor: "bob"},
+		},
+	}
+	old := &model.PullRequest{
+		ID: "PR_3", Repo: "acme/api", Number: 3, Author: "cy", State: model.PullRequestStateClosed,
+		CreatedAt: created.AddDate(0, -3, 0), UpdatedAt: created.AddDate(0, -3, 0),
+	}
+	store := openTestStore(t)
+	require.NoError(t, store.UpsertPullRequests(ctx, []*model.PullRequest{open, merged, old}))
+	open.PendingReviewers = nil
+	comment := model.Event{At: created.Add(time.Minute), Kind: model.EventKindComment, Actor: "bob"}
+	open.Events = append(open.Events, comment)
+	require.NoError(t, store.UpsertPullRequests(ctx, []*model.PullRequest{open}))
+
+	got, err := store.ListPullRequests(ctx, created.AddDate(0, 0, -7))
+
+	require.NoError(t, err)
+	assert.Equal(t, []*model.PullRequest{open, merged}, got)
+}
+
+func TestStore_SyncedUntil(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store := openTestStore(t)
+	until := time.Date(2026, time.October, 5, 9, 0, 0, 0, time.UTC)
+
+	never, err := store.GetSyncedUntil(ctx, "org:acme")
+	require.NoError(t, err)
+	require.NoError(t, store.UpsertSyncedUntil(ctx, "org:acme", until))
+	got, err := store.GetSyncedUntil(ctx, "org:acme")
+
+	require.NoError(t, err)
+	assert.True(t, never.IsZero())
+	assert.Equal(t, until, got)
+}

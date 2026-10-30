@@ -1,0 +1,126 @@
+{
+  "data": {
+    "search": {
+      "pageInfo": {
+        "hasNextPage": true,
+        "endCursor": "c1"
+      },
+      "nodes": [
+        {
+          "id": "PR_1",
+          "number": 12,
+          "title": "Add cache",
+          "url": "https://github.com/acme/api/pull/12",
+          "state": "OPEN",
+          "isDraft": false,
+          "createdAt": "2026-10-05T09:00:00Z",
+          "updatedAt": "2026-10-06T09:00:00Z",
+          "mergedAt": null,
+          "closedAt": null,
+          "additions": 40,
+          "deletions": 2,
+          "changedFiles": 3,
+          "repository": {
+            "nameWithOwner": "acme/api"
+          },
+          "author": {
+            "__typename": "User",
+            "login": "ann"
+          },
+          "reviewRequests": {
+            "nodes": [
+              {
+                "requestedReviewer": {
+                  "__typename": "User",
+                  "login": "bob"
+                }
+              },
+              {
+                "requestedReviewer": {
+                  "__typename": "Team",
+                  "slug": "backend"
+                }
+              }
+            ]
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "statusCheckRollup": {
+                    "state": "FAILURE"
+                  }
+                }
+              }
+            ]
+          },
+          "timelineItems": {
+            "nodes": [
+              {
+                "__typename": "PullRequestReview",
+                "submittedAt": "2026-10-05T15:00:00Z",
+                "state": "COMMENTED",
+                "author": {
+                  "__typename": "Bot",
+                  "login": "copilot-pull-request-reviewer"
+                },
+                "comments": {
+                  "nodes": [
+                    {
+                      "createdAt": "2026-10-05T15:00:00Z",
+                      "author": {
+                        "__typename": "Bot",
+                        "login": "copilot-pull-request-reviewer"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "__typename": "PullRequestReview",
+                "submittedAt": null,
+                "state": "PENDING",
+                "author": {
+                  "__typename": "User",
+                  "login": "cy"
+                }
+              },
+              {
+                "__typename": "ReadyForReviewEvent",
+                "createdAt": "2026-10-05T11:00:00Z",
+                "actor": {
+                  "__typename": "User",
+                  "login": "ann"
+                }
+              },
+              {
+                "__typename": "PullRequestCommit",
+                "commit": {
+                  "authoredDate": "2026-10-05T08:00:00Z",
+                  "author": {
+                    "user": {
+                      "__typename": "User",
+                      "login": "ann"
+                    }
+                  }
+                }
+              },
+              {
+                "__typename": "ReviewRequestedEvent",
+                "createdAt": "2026-10-05T11:00:00Z",
+                "actor": {
+                  "__typename": "User",
+                  "login": "ann"
+                },
+                "requestedReviewer": {
+                  "__typename": "User",
+                  "login": "bob"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

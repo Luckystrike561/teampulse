@@ -1,0 +1,105 @@
+// Command teampulse serves a dashboard of a team's GitHub pull request
+// activity: who to check in with, what is stuck and how people work.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/Luckystrike561/teampulse/internal/collector"
+	"github.com/Luckystrike561/teampulse/internal/config"
+	"github.com/Luckystrike561/teampulse/internal/github"
+	"github.com/Luckystrike561/teampulse/internal/store"
+	"github.com/Luckystrike561/teampulse/internal/web"
+	"github.com/Luckystrike561/teampulse/internal/webhook"
+)
+
+const shutdownTimeout = 10 * time.Second
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("teampulse stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	configPath := flag.String("config", "", "path to a YAML config file")
+
+	flag.Parse()
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := store.Open(ctx, cfg.Database.Path)
+	if err != nil {
+		return fmt.Errorf("couldn't open database %s: %w", cfg.Database.Path, err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			slog.Error("couldn't close database", "error", err)
+		}
+	}()
+
+	source := github.NewClient(cfg.GitHub.Token, github.WithEndpoint(cfg.GitHub.Endpoint))
+
+	sync := collector.NewCollector(source, db, cfg.GitHub.Scope,
+		collector.WithHistory(time.Duration(cfg.Sync.HistoryDays)*24*time.Hour))
+	go sync.Run(ctx, cfg.Sync.Interval)
+
+	mux := http.NewServeMux()
+	web.NewServer(db, sync, web.Settings{
+		Scope:            cfg.GitHub.Scope,
+		Members:          cfg.Team.Members,
+		QuietWorkingDays: cfg.Team.QuietWorkingDays,
+		StuckAfter:       cfg.Team.StuckAfter,
+	}).Routes(mux)
+
+	if cfg.Server.WebhookSecret != "" {
+		mux.Handle("POST /webhook", webhook.NewHandler(sync, cfg.Server.WebhookSecret))
+	}
+
+	return serve(ctx, &http.Server{
+		Addr:              cfg.Server.ListenAddress,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	})
+}
+
+func serve(ctx context.Context, server *http.Server) error {
+	failed := make(chan error, 1)
+
+	go func() {
+		slog.Info("listening", "address", server.Addr)
+
+		failed <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+
+	if err := server.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("couldn't shut down: %w", err)
+	}
+
+	return nil
+}

@@ -1,0 +1,79 @@
+:root {
+  --bg: #1e1e2e;
+  --surface: #313244;
+  --fg: #cdd6f4;
+  --muted: #a6adc8;
+  --accent: #89b4fa;
+  --good: #a6e3a1;
+  --warn: #f9e2af;
+  --bad: #f38ba8;
+  --info: #94e2d5;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.5 system-ui, sans-serif;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--surface);
+}
+
+header .brand { font-weight: 700; color: var(--fg); }
+header nav { display: flex; gap: 1rem; }
+header nav a.active { color: var(--fg); border-bottom: 2px solid var(--accent); }
+header .scope { color: var(--muted); font-family: monospace; }
+header .sync { margin-left: auto; display: flex; gap: 0.75rem; align-items: center; }
+
+main { padding: 1rem 1.5rem 3rem; max-width: 1400px; }
+section { margin-bottom: 2rem; }
+h2, h3 { margin: 0.5rem 0; }
+
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--surface); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+th.sorted a, td.sorted { color: var(--fg); font-weight: 700; }
+th.sorted { border-bottom: 2px solid var(--accent); }
+
+button {
+  background: var(--accent);
+  color: var(--bg);
+  border: 0;
+  border-radius: 4px;
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
+}
+
+.muted { color: var(--muted); }
+.empty { color: var(--good); }
+.bad { color: var(--bad); }
+
+.badge {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.badge.bad { color: var(--bad); }
+.badge.warn { color: var(--warn); }
+.badge.info { color: var(--info); }
+
+.windows { display: flex; gap: 0.5rem; margin: 0.5rem 0 1rem; }
+.windows a { padding: 0.15rem 0.6rem; border-radius: 4px; background: var(--surface); color: var(--muted); }
+.windows a.active { background: var(--accent); color: var(--bg); }

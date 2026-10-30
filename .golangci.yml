@@ -1,0 +1,80 @@
+version: "2"
+run:
+  timeout: 30m
+  issues-exit-code: 1
+  allow-parallel-runners: true
+issues:
+  fix: false
+formatters:
+  enable:
+    - gci
+    - gofmt
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/Luckystrike561/teampulse)
+linters:
+  default: all
+  disable:
+    - exhaustruct
+    - exhaustruct_v5
+    - testpackage
+    - depguard
+    - wrapcheck
+    - tagliatelle
+    - varnamelen
+    - gochecknoglobals
+    - mnd
+    - gomoddirectives
+    - ireturn
+    - err113
+    - tagalign
+    - musttag
+    - noinlineerr
+    - wsl
+  settings:
+    cyclop:
+      max-complexity: 15
+      package-average: 0.0
+    funlen:
+      lines: 60
+      statements: 40
+    revive:
+      rules:
+        - name: package-comments
+          disabled: true
+    godox:
+      keywords:
+        - TODO
+        - FIXME
+        - HACK
+    testifylint:
+      disable:
+        - require-error
+    exhaustive:
+      default-signifies-exhaustive: true
+  exclusions:
+    warn-unused: true
+    rules:
+      - path: _test\.go
+        linters:
+          - cyclop
+          - dupl
+          - funlen
+          - forcetypeassert
+          - gochecknoglobals
+          - gocognit
+          - goconst
+          - maintidx
+          - varnamelen
+          - wrapcheck
+      - path: internal/web/
+        text: should pass the context parameter
+        linters:
+          - contextcheck
+      - path: _mock\.go
+        linters:
+          - forcetypeassert
+          - godoclint

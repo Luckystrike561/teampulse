@@ -1,0 +1,18 @@
+github:
+  scope: org:acme
+  token_file: /run/secrets/github_token
+team:
+  members:
+    - ann
+    - bob
+    - cy
+  quiet_working_days: 3
+  stuck_after: 24h
+sync:
+  interval: 15m
+  history_days: 90
+server:
+  listen_address: ":8080"
+  webhook_secret_file: /run/secrets/webhook_secret
+database:
+  path: teampulse.db

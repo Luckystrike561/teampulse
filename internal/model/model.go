@@ -1,0 +1,190 @@
+// Package model holds the pull request activity teampulse collects from
+// GitHub, independent of where it is stored or how it is fetched.
+package model
+
+import "time"
+
+const unspecifiedName = "unspecified"
+
+// PullRequestState is the lifecycle state GitHub reports for a pull request.
+type PullRequestState int
+
+const (
+	PullRequestStateUnspecified PullRequestState = iota
+	PullRequestStateOpen
+	PullRequestStateMerged
+	PullRequestStateClosed
+)
+
+// String returns the lowercase name stored and shown for the state.
+func (s PullRequestState) String() string {
+	switch s {
+	case PullRequestStateOpen:
+		return "open"
+	case PullRequestStateMerged:
+		return "merged"
+	case PullRequestStateClosed:
+		return "closed"
+	default:
+		return unspecifiedName
+	}
+}
+
+// ParsePullRequestState is the inverse of PullRequestState.String.
+func ParsePullRequestState(s string) PullRequestState {
+	for state := PullRequestStateOpen; state <= PullRequestStateClosed; state++ {
+		if state.String() == s {
+			return state
+		}
+	}
+
+	return PullRequestStateUnspecified
+}
+
+// CheckState is the combined CI state of a pull request's head commit.
+type CheckState int
+
+const (
+	CheckStateUnspecified CheckState = iota
+	CheckStatePending
+	CheckStateSuccess
+	CheckStateFailure
+)
+
+// String returns the lowercase name stored and shown for the state.
+func (s CheckState) String() string {
+	switch s {
+	case CheckStatePending:
+		return "pending"
+	case CheckStateSuccess:
+		return "success"
+	case CheckStateFailure:
+		return "failure"
+	default:
+		return unspecifiedName
+	}
+}
+
+// ParseCheckState is the inverse of CheckState.String.
+func ParseCheckState(s string) CheckState {
+	for state := CheckStatePending; state <= CheckStateFailure; state++ {
+		if state.String() == s {
+			return state
+		}
+	}
+
+	return CheckStateUnspecified
+}
+
+// EventKind is what happened on a pull request at one point in time.
+type EventKind int
+
+const (
+	EventKindUnspecified EventKind = iota
+	// EventKindReadyForReview marks a draft as ready for review.
+	EventKindReadyForReview
+	// EventKindReviewRequested asks Subject for a review.
+	EventKindReviewRequested
+	// EventKindReviewed is a submitted review; Subject holds its verdict.
+	EventKindReviewed
+	// EventKindReviewComment is one comment inside a review or on a diff line.
+	EventKindReviewComment
+	// EventKindComment is a conversation comment.
+	EventKindComment
+	// EventKindCommit is a commit pushed to the pull request.
+	EventKindCommit
+	// EventKindMerged is the merge itself.
+	EventKindMerged
+)
+
+// String returns the lowercase name stored for the kind.
+func (k EventKind) String() string {
+	switch k {
+	case EventKindReadyForReview:
+		return "ready_for_review"
+	case EventKindReviewRequested:
+		return "review_requested"
+	case EventKindReviewed:
+		return "reviewed"
+	case EventKindReviewComment:
+		return "review_comment"
+	case EventKindComment:
+		return "comment"
+	case EventKindCommit:
+		return "commit"
+	case EventKindMerged:
+		return "merged"
+	default:
+		return unspecifiedName
+	}
+}
+
+// ParseEventKind is the inverse of EventKind.String.
+func ParseEventKind(s string) EventKind {
+	for kind := EventKindReadyForReview; kind <= EventKindMerged; kind++ {
+		if kind.String() == s {
+			return kind
+		}
+	}
+
+	return EventKindUnspecified
+}
+
+// Review verdicts carried in Event.Subject for EventKindReviewed.
+const (
+	ReviewVerdictApproved         = "APPROVED"
+	ReviewVerdictChangesRequested = "CHANGES_REQUESTED"
+	ReviewVerdictCommented        = "COMMENTED"
+)
+
+// Event is one timeline entry of a pull request.
+type Event struct {
+	At    time.Time
+	Kind  EventKind
+	Actor string
+	// Subject is the requested reviewer for EventKindReviewRequested and
+	// the verdict for EventKindReviewed. Empty otherwise.
+	Subject string
+}
+
+// PullRequest is a pull request with the timeline teampulse derives its
+// metrics from.
+type PullRequest struct {
+	CreatedAt time.Time
+	// ReadyAt is when the pull request first asked for review: its creation,
+	// or the ready-for-review event of a draft. Zero while still a draft.
+	ReadyAt   time.Time
+	MergedAt  time.Time
+	ClosedAt  time.Time
+	UpdatedAt time.Time
+
+	ID     string
+	Repo   string
+	Title  string
+	URL    string
+	Author string
+
+	Number       int
+	Additions    int
+	Deletions    int
+	ChangedFiles int
+
+	State   PullRequestState
+	Checks  CheckState
+	IsDraft bool
+
+	// PendingReviewers are the reviewers requested and not yet reviewed.
+	PendingReviewers []string
+	// Events are sorted by time, oldest first.
+	Events []Event
+}
+
+// Size is the number of changed lines.
+func (p *PullRequest) Size() int {
+	return p.Additions + p.Deletions
+}
+
+// IsOpen reports whether the pull request is neither merged nor closed.
+func (p *PullRequest) IsOpen() bool {
+	return p.State == PullRequestStateOpen
+}

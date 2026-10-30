@@ -1,0 +1,265 @@
+// Package store persists pull requests in SQLite so pages are served
+// without calling GitHub.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"io/fs"
+	"time"
+
+	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
+
+	"github.com/Luckystrike561/teampulse/internal/model"
+	"github.com/Luckystrike561/teampulse/internal/store/db"
+)
+
+const connectionPragmas = "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+
+//go:embed migrations/*.up.sql
+var migrations embed.FS
+
+// Store reads and writes pull requests.
+type Store struct {
+	conn    *sql.DB
+	queries *db.Queries
+}
+
+// Open opens the SQLite database at path, creating it and its tables when
+// missing. The caller closes it.
+func Open(ctx context.Context, path string) (*Store, error) {
+	conn, err := sql.Open("sqlite", "file:"+path+connectionPragmas)
+	if err != nil {
+		return nil, err
+	}
+	// SQLite allows one writer at a time; a single connection turns
+	// concurrent writes into a queue instead of SQLITE_BUSY failures.
+	conn.SetMaxOpenConns(1)
+
+	if err := migrate(ctx, conn); err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+
+	return &Store{conn: conn, queries: db.New(conn)}, nil
+}
+
+func migrate(ctx context.Context, conn *sql.DB) error {
+	files, err := fs.Glob(migrations, "migrations/*.up.sql")
+	if err != nil {
+		return err
+	}
+
+	for _, file := range files {
+		schema, err := migrations.ReadFile(file)
+		if err != nil {
+			return err
+		}
+
+		if _, err := conn.ExecContext(ctx, string(schema)); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error {
+	return s.conn.Close()
+}
+
+// UpsertPullRequests stores prs, replacing their timelines and reviewers,
+// in one transaction.
+func (s *Store) UpsertPullRequests(ctx context.Context, prs []*model.PullRequest) error {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	queries := s.queries.WithTx(tx)
+	for _, pr := range prs {
+		if err := upsertPullRequest(ctx, queries, pr); err != nil {
+			return errors.Join(err, tx.Rollback())
+		}
+	}
+
+	return tx.Commit()
+}
+
+func upsertPullRequest(ctx context.Context, queries *db.Queries, pr *model.PullRequest) error {
+	if err := queries.UpsertPullRequest(ctx, pullRequestToParams(pr)); err != nil {
+		return err
+	}
+
+	if err := queries.DeletePullRequestEvents(ctx, pr.ID); err != nil {
+		return err
+	}
+
+	for position, event := range pr.Events {
+		err := queries.CreatePullRequestEvent(ctx, db.CreatePullRequestEventParams{
+			PullRequestID: pr.ID,
+			Position:      int64(position),
+			At:            unixOf(event.At),
+			Kind:          event.Kind.String(),
+			Actor:         event.Actor,
+			Subject:       event.Subject,
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	if err := queries.DeletePullRequestReviewers(ctx, pr.ID); err != nil {
+		return err
+	}
+
+	for _, login := range pr.PendingReviewers {
+		err := queries.CreatePullRequestReviewer(ctx, db.CreatePullRequestReviewerParams{PullRequestID: pr.ID, Login: login})
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// ListPullRequests lists the pull requests updated since since, plus every
+// open one, oldest first.
+func (s *Store) ListPullRequests(ctx context.Context, since time.Time) ([]*model.PullRequest, error) {
+	rows, err := s.queries.ListPullRequestsUpdatedSince(ctx, unixOf(since))
+	if err != nil {
+		return nil, err
+	}
+
+	events, err := s.queries.ListEventsOfPullRequestsUpdatedSince(ctx, unixOf(since))
+	if err != nil {
+		return nil, err
+	}
+
+	reviewers, err := s.queries.ListReviewersOfOpenPullRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	byID := make(map[string]*model.PullRequest, len(rows))
+
+	prs := make([]*model.PullRequest, 0, len(rows))
+	for _, row := range rows {
+		pr := rowToPullRequest(row)
+		byID[pr.ID] = pr
+		prs = append(prs, pr)
+	}
+
+	for _, event := range events {
+		if pr, ok := byID[event.PullRequestID]; ok {
+			pr.Events = append(pr.Events, rowToEvent(event))
+		}
+	}
+
+	for _, reviewer := range reviewers {
+		if pr, ok := byID[reviewer.PullRequestID]; ok {
+			pr.PendingReviewers = append(pr.PendingReviewers, reviewer.Login)
+		}
+	}
+
+	return prs, nil
+}
+
+// GetSyncedUntil returns how far scope has been synced, the zero time when
+// it never was.
+func (s *Store) GetSyncedUntil(ctx context.Context, scope string) (time.Time, error) {
+	state, err := s.queries.GetSyncState(ctx, scope)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	return timeOf(state.SyncedUntil), nil
+}
+
+// UpsertSyncedUntil records that scope has been synced up to until.
+func (s *Store) UpsertSyncedUntil(ctx context.Context, scope string, until time.Time) error {
+	return s.queries.UpsertSyncState(ctx, db.UpsertSyncStateParams{Scope: scope, SyncedUntil: unixOf(until)})
+}
+
+func unixOf(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+
+	return t.Unix()
+}
+
+func timeOf(unix int64) time.Time {
+	if unix == 0 {
+		return time.Time{}
+	}
+
+	return time.Unix(unix, 0).UTC()
+}
+
+func boolToInt(b bool) int64 {
+	if b {
+		return 1
+	}
+
+	return 0
+}
+
+func pullRequestToParams(pr *model.PullRequest) db.UpsertPullRequestParams {
+	return db.UpsertPullRequestParams{
+		ID:           pr.ID,
+		Repo:         pr.Repo,
+		Number:       int64(pr.Number),
+		Title:        pr.Title,
+		Url:          pr.URL,
+		Author:       pr.Author,
+		State:        pr.State.String(),
+		Checks:       pr.Checks.String(),
+		IsDraft:      boolToInt(pr.IsDraft),
+		Additions:    int64(pr.Additions),
+		Deletions:    int64(pr.Deletions),
+		ChangedFiles: int64(pr.ChangedFiles),
+		CreatedAt:    unixOf(pr.CreatedAt),
+		ReadyAt:      unixOf(pr.ReadyAt),
+		MergedAt:     unixOf(pr.MergedAt),
+		ClosedAt:     unixOf(pr.ClosedAt),
+		UpdatedAt:    unixOf(pr.UpdatedAt),
+	}
+}
+
+func rowToPullRequest(row db.PullRequest) *model.PullRequest {
+	return &model.PullRequest{
+		ID:           row.ID,
+		Repo:         row.Repo,
+		Number:       int(row.Number),
+		Title:        row.Title,
+		URL:          row.Url,
+		Author:       row.Author,
+		State:        model.ParsePullRequestState(row.State),
+		Checks:       model.ParseCheckState(row.Checks),
+		IsDraft:      row.IsDraft != 0,
+		Additions:    int(row.Additions),
+		Deletions:    int(row.Deletions),
+		ChangedFiles: int(row.ChangedFiles),
+		CreatedAt:    timeOf(row.CreatedAt),
+		ReadyAt:      timeOf(row.ReadyAt),
+		MergedAt:     timeOf(row.MergedAt),
+		ClosedAt:     timeOf(row.ClosedAt),
+		UpdatedAt:    timeOf(row.UpdatedAt),
+	}
+}
+
+func rowToEvent(row db.PullRequestEvent) model.Event {
+	return model.Event{
+		At:      timeOf(row.At),
+		Kind:    model.ParseEventKind(row.Kind),
+		Actor:   row.Actor,
+		Subject: row.Subject,
+	}
+}
