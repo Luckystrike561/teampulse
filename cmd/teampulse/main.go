@@ -1,5 +1,5 @@
-// Command teampulse serves a dashboard of a team's GitHub pull request
-// activity: who to check in with, what is stuck and how people work.
+// Command teampulse serves a dashboard of the GitHub pull request activity
+// of your repositories: who to check in with, what is stuck and how people work.
 package main
 
 import (
@@ -56,13 +56,17 @@ func run() error {
 
 	source := github.NewClient(cfg.GitHub.Token, github.WithEndpoint(cfg.GitHub.Endpoint))
 
-	sync := collector.NewCollector(source, db, cfg.GitHub.Scope,
+	scopes := collector.FixedScope(cfg.GitHub.Scope)
+	if cfg.GitHub.Scope == config.ScopeViewer {
+		scopes = source.ListViewerScopes
+	}
+
+	sync := collector.NewCollector(source, db, scopes,
 		collector.WithHistory(time.Duration(cfg.Sync.HistoryDays)*24*time.Hour))
 	go sync.Run(ctx, cfg.Sync.Interval)
 
 	mux := http.NewServeMux()
 	web.NewServer(db, sync, web.Settings{
-		Scope:            cfg.GitHub.Scope,
 		Members:          cfg.Team.Members,
 		QuietWorkingDays: cfg.Team.QuietWorkingDays,
 		StuckAfter:       cfg.Team.StuckAfter,

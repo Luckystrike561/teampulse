@@ -216,7 +216,7 @@ func countContributions(
 	}
 }
 
-// Column is a sortable column of the team ranking.
+// Column is a sortable column of the contributor ranking.
 type Column int
 
 const (
@@ -333,9 +333,9 @@ func compareMedians(a, b Median) int {
 	}
 }
 
-// TeamMedians is the middle value of each habit across people who have
-// one, for comparing a person with the team.
-type TeamMedians struct {
+// Medians is the middle value of each habit across the contributors who
+// have one, for comparing a person with everyone else.
+type Medians struct {
 	Cycle          Median
 	ReviewResponse Median
 	Size           int
@@ -344,8 +344,8 @@ type TeamMedians struct {
 	ActiveDays     int
 }
 
-// TeamMediansOf computes the team medians over stats.
-func TeamMediansOf(stats []PersonStats) TeamMedians {
+// MediansOf computes the medians over stats.
+func MediansOf(stats []PersonStats) Medians {
 	var (
 		cycles, responses []time.Duration
 		sizes, drafts     []int
@@ -372,7 +372,7 @@ func TeamMediansOf(stats []PersonStats) TeamMedians {
 		days = append(days, person.ActiveDays)
 	}
 
-	return TeamMedians{
+	return Medians{
 		Cycle:          medianOf(cycles),
 		ReviewResponse: medianOf(responses),
 		Size:           medianInt(sizes),
