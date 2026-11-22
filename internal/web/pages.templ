@@ -211,7 +211,11 @@ templ todayPage(meta pageMeta, view todayView) {
 								<div class="row-main">
 									<a class="row-title" href={ templ.SafeURL(personURL(checkIn.Login, view.Filter)) }>{ checkIn.Login }</a>
 									<div class="row-meta">
-										<span>last seen { formatAgo(view.Now, checkIn.LastActivity) }</span>
+										if checkIn.LastActivity.IsZero() {
+											<span>nothing in the { windowSentence(view.Filter.WindowDays) }</span>
+										} else {
+											<span>last seen { formatAgo(view.Now, checkIn.LastActivity) }</span>
+										}
 										if checkIn.PendingReviews > 0 {
 											<span class="warn">{ countNoun(checkIn.PendingReviews, "review", "reviews") } waiting on them</span>
 										}
