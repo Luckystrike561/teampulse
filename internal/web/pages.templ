@@ -13,254 +13,483 @@ templ layout(meta pageMeta) {
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="dark"/>
 			<title>{ meta.Title } · teampulse</title>
+			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>
 			<link rel="stylesheet" href="/static/style.css"/>
 			<script src="/static/htmx.min.js"></script>
 		</head>
 		<body hx-boost="true">
-			<header>
-				<a class="brand" href="/">teampulse</a>
-				<nav>
-					<a href="/" class={ templ.KV("active", meta.Active == navToday) }>Today</a>
-					<a href="/team" class={ templ.KV("active", meta.Active == navTeam) }>Team</a>
-				</nav>
-				<span class="scope">{ meta.Scope }</span>
-				@syncStatus(meta.Sync)
+			<header class="topbar">
+				<div class="topbar-inner">
+					<a class="brand" href={ templ.SafeURL(todayURL(meta.Filter)) }>
+						@pulseIcon()
+						<span>teampulse</span>
+					</a>
+					<nav class="nav">
+						<a href={ templ.SafeURL(todayURL(meta.Filter)) } class={ "nav-link", templ.KV("active", meta.Active == navToday) }>Today</a>
+						<a href={ templ.SafeURL(contributorsURL(meta.Filter, insight.ColumnUnspecified)) } class={ "nav-link", templ.KV("active", meta.Active == navContributors) }>Contributors</a>
+						<a href={ templ.SafeURL(reposURL(meta.Filter)) } class={ "nav-link", templ.KV("active", meta.Active == navRepos) }>Repositories</a>
+					</nav>
+					<div class="topbar-end">
+						if meta.HasRepoPicker {
+							@repoPicker(meta)
+						}
+						@syncStatus(meta.Sync)
+					</div>
+				</div>
 			</header>
-			<main>
+			<main class="page">
 				{ children... }
 			</main>
 		</body>
 	</html>
 }
 
+templ pulseIcon() {
+	<svg class="brand-mark" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+		<path d="M2 12h4l2.5-6 4 12 3-9 2 3H22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+	</svg>
+}
+
+templ repoPicker(meta pageMeta) {
+	<form class="repo-picker" action={ templ.SafeURL(meta.Path) } method="get" hx-get={ meta.Path } hx-trigger="change" hx-target="body" hx-push-url="true">
+		<label class="visually-hidden" for="repo">Repository</label>
+		<select id="repo" name="repo">
+			<option value="" selected?={ meta.Filter.Repo == "" }>All repositories ({ strconv.Itoa(len(meta.Repos)) })</option>
+			for _, repo := range meta.Repos {
+				<option value={ repo } selected?={ repo == meta.Filter.Repo }>{ repo }</option>
+			}
+		</select>
+		if meta.Filter.WindowDays != defaultWindowDays {
+			<input type="hidden" name="window" value={ strconv.Itoa(meta.Filter.WindowDays) }/>
+		}
+		if meta.Sort != "" {
+			<input type="hidden" name="sort" value={ meta.Sort }/>
+		}
+	</form>
+}
+
 templ syncStatus(sync syncView) {
 	<div id="sync-status" class="sync" hx-get="/sync" hx-trigger="every 5s" hx-swap="outerHTML">
 		if sync.IsRunning {
-			<span class="muted">Syncing with GitHub…</span>
+			<span class="sync-state running"><span class="dot"></span>Syncing…</span>
 		} else {
 			if sync.Error != "" {
-				<span class="bad" title={ sync.Error }>Last sync failed</span>
+				<span class="sync-state failed" title={ sync.Error }><span class="dot"></span>Sync failed</span>
 			} else if !sync.FinishedAt.IsZero() {
-				<span class="muted">Synced { sync.FinishedAt.Format("15:04") }</span>
+				<span class="sync-state" title={ sync.FinishedAt.Format("2006-01-02 15:04:05") }><span class="dot"></span>Synced { sync.FinishedAt.Format("15:04") }</span>
 			}
-			<button hx-post="/sync" hx-target="#sync-status" hx-swap="outerHTML">Sync now</button>
+			<button class="button" hx-post="/sync" hx-target="#sync-status" hx-swap="outerHTML">Sync now</button>
 		}
 	</div>
+}
+
+templ avatar(login string, size int) {
+	if insight.IsBot(login) {
+		<span class="avatar avatar-bot" style={ avatarStyle(size) } title={ login }>{ initialsOf(login) }</span>
+	} else {
+		<img class="avatar" src={ avatarURL(login, size) } alt="" width={ strconv.Itoa(size) } height={ strconv.Itoa(size) } loading="lazy"/>
+	}
+}
+
+templ personLink(login string, f filter) {
+	<a class="person" href={ templ.SafeURL(personURL(login, f)) }>
+		@avatar(login, avatarSmall)
+		<span>{ login }</span>
+	</a>
+}
+
+templ pageHead(title, subtitle string) {
+	<div class="page-head">
+		<div>
+			<h1>{ title }</h1>
+			<p class="subtitle">{ subtitle }</p>
+		</div>
+		<div class="page-actions">
+			{ children... }
+		</div>
+	</div>
+}
+
+templ windowPicker(links []windowLink) {
+	<div class="segmented" role="group" aria-label="Time window">
+		for _, link := range links {
+			<a href={ templ.SafeURL(link.URL) } class={ templ.KV("active", link.IsActive) }>{ strconv.Itoa(link.Days) }d</a>
+		}
+	</div>
+}
+
+templ stat(label, value, hint string, tone tone) {
+	<div class={ "stat", string(tone) }>
+		<div class="stat-label">{ label }</div>
+		<div class="stat-value">{ value }</div>
+		if hint != "" {
+			<div class="stat-hint">{ hint }</div>
+		}
+	</div>
+}
+
+templ cardHead(title, description string) {
+	<header class="card-head">
+		<h2>{ title }</h2>
+		if description != "" {
+			<p>{ description }</p>
+		}
+	</header>
 }
 
 templ blockerBadge(blocker insight.Blocker) {
 	<span class={ blockerClass(blocker.Kind) }>{ blocker.Kind.String() }</span>
 }
 
-templ waitingOn(logins []string, window int) {
-	for i, login := range logins {
-		if i > 0 {
-			, 
-		}
-		<a href={ templ.SafeURL(personURL(login, window)) }>{ login }</a>
+templ prRef(stuck insight.StuckPullRequest) {
+	<a class="pr-ref" href={ templ.SafeURL(stuck.PullRequest.URL) } target="_blank" rel="noopener">{ stuck.PullRequest.Repo }#{ strconv.Itoa(stuck.PullRequest.Number) }</a>
+}
+
+templ waitingOn(logins []string, f filter) {
+	for _, login := range logins {
+		<a class="chip" href={ templ.SafeURL(personURL(login, f)) }>{ login }</a>
 	}
+}
+
+templ empty(message string) {
+	<div class="empty">
+		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+		<span>{ message }</span>
+	</div>
 }
 
 templ todayPage(meta pageMeta, view todayView) {
 	@layout(meta) {
-		<section>
-			<h2>Check in with</h2>
-			<p class="muted">No pull request, review, comment or commit for { strconv.Itoa(view.QuietWorkingDays) } working days or more.</p>
-			if len(view.CheckIns) == 0 {
-				<p class="empty">Everyone has been active recently.</p>
-			} else {
-				<table>
-					<thead>
-						<tr><th>Person</th><th>Quiet for</th><th>Last activity</th><th>Waiting on their review</th><th>Their open PRs</th></tr>
-					</thead>
-					<tbody>
+		@pageHead("Today", "What needs attention "+scopeSentence(view.Filter, "across "+countNoun(view.RepoCount, "repository", "repositories"))+".")
+		<div class="stats">
+			@stat("Open pull requests", strconv.Itoa(view.Overview.Open), "", toneNeutral)
+			@stat("Waiting for review", strconv.Itoa(view.Overview.AwaitingReview), "reviewers requested", toneIf(view.Overview.AwaitingReview > 0, toneWarn))
+			@stat("Stuck", strconv.Itoa(len(view.Stuck)), "same blocker for "+formatDuration(view.StuckAfter)+"+", toneIf(len(view.Stuck) > 0, toneBad))
+			@stat("Merged", strconv.Itoa(view.Overview.Merged), windowSentence(view.Filter.WindowDays), toneGood)
+			@stat("Active contributors", strconv.Itoa(view.Overview.Contributors), windowSentence(view.Filter.WindowDays), toneNeutral)
+		</div>
+		<div class="columns">
+			<section class="card">
+				@cardHead("Stuck pull requests", "Open, not draft, and waiting on the same thing for "+formatDuration(view.StuckAfter)+" or more.")
+				if len(view.Stuck) == 0 {
+					@empty("Nothing is stuck.")
+				} else {
+					<ul class="rows">
+						for _, stuck := range view.Stuck {
+							<li class="row">
+								@avatar(stuck.PullRequest.Author, avatarMedium)
+								<div class="row-main">
+									<a class="row-title" href={ templ.SafeURL(stuck.PullRequest.URL) } target="_blank" rel="noopener">{ stuck.PullRequest.Title }</a>
+									<div class="row-meta">
+										@prRef(stuck)
+										<span>by <a href={ templ.SafeURL(personURL(stuck.PullRequest.Author, view.Filter)) }>{ stuck.PullRequest.Author }</a></span>
+										if len(stuck.Blocker.Waiting) > 0 {
+											<span class="waiting">waiting on @waitingOn(stuck.Blocker.Waiting, view.Filter)</span>
+										}
+									</div>
+								</div>
+								<div class="row-side">
+									@blockerBadge(stuck.Blocker)
+									<span class="age" title="how long it has waited on this">{ formatDuration(stuck.Age) }</span>
+								</div>
+							</li>
+						}
+					</ul>
+				}
+			</section>
+			<section class="card">
+				@cardHead("Check in with", "No pull request, review, comment or commit for "+strconv.Itoa(view.QuietWorkingDays)+" working days or more.")
+				if len(view.CheckIns) == 0 {
+					@empty("Everyone has been active recently.")
+				} else {
+					<ul class="rows">
 						for _, checkIn := range view.CheckIns {
-							<tr>
-								<td><a href={ templ.SafeURL(personURL(checkIn.Login, 30)) }>{ checkIn.Login }</a></td>
-								<td class="bad">{ strconv.Itoa(checkIn.QuietWorkingDays) } working days</td>
-								<td>{ formatAgo(view.Now, checkIn.LastActivity) }</td>
-								<td>{ strconv.Itoa(checkIn.PendingReviews) }</td>
-								<td>
-									for _, blocked := range checkIn.Blocked {
-										<div>
-											<a href={ templ.SafeURL(blocked.PullRequest.URL) } target="_blank">{ blocked.PullRequest.Repo }#{ strconv.Itoa(blocked.PullRequest.Number) }</a>
-											@blockerBadge(blocked.Blocker)
+							<li class="row">
+								@avatar(checkIn.Login, avatarMedium)
+								<div class="row-main">
+									<a class="row-title" href={ templ.SafeURL(personURL(checkIn.Login, view.Filter)) }>{ checkIn.Login }</a>
+									<div class="row-meta">
+										if checkIn.LastActivity.IsZero() {
+											<span>nothing in the { windowSentence(view.Filter.WindowDays) }</span>
+										} else {
+											<span>last seen { formatAgo(view.Now, checkIn.LastActivity) }</span>
+										}
+										if checkIn.PendingReviews > 0 {
+											<span class="warn">{ countNoun(checkIn.PendingReviews, "review", "reviews") } waiting on them</span>
+										}
+									</div>
+									if len(checkIn.Blocked) > 0 {
+										<div class="row-chips">
+											for _, blocked := range checkIn.Blocked {
+												<span class="chip-group">
+													@prRef(blocked)
+													@blockerBadge(blocked.Blocker)
+												</span>
+											}
 										</div>
+									}
+								</div>
+								<div class="row-side">
+									<span class="badge bad">{ strconv.Itoa(checkIn.QuietWorkingDays) }d quiet</span>
+								</div>
+							</li>
+						}
+					</ul>
+				}
+			</section>
+		</div>
+	}
+}
+
+templ contributorsPage(meta pageMeta, view contributorsView) {
+	@layout(meta) {
+		@pageHead("Contributors", "Everyone who opened, reviewed, commented or pushed "+scopeSentence(view.Filter, "across all repositories")+", "+windowSentence(view.Filter.WindowDays)+".") {
+			@windowPicker(windowLinks(view.Filter, func(f filter) string { return contributorsURL(f, view.Sort) }))
+		}
+		<section class="card flush">
+			if len(view.Stats) == 0 {
+				@empty("No contributor activity in this window.")
+			} else {
+				<div class="table-wrap">
+					<table class="table ranking">
+						<thead>
+							<tr>
+								<th class="rank">#</th>
+								<th>Contributor</th>
+								for _, column := range insight.Columns {
+									<th class={ "num", templ.KV("sorted", column == view.Sort) } title={ columnHint(column) }>
+										<a href={ templ.SafeURL(contributorsURL(view.Filter, column)) }>
+											{ columnLabel(column) }
+											if column == view.Sort {
+												<span class="sort-arrow">{ sortArrow(column) }</span>
+											}
+										</a>
+									</th>
+								}
+								<th class="num">Open PRs</th>
+								<th class="num">Review requests</th>
+							</tr>
+						</thead>
+						<tbody>
+							for i, person := range view.Stats {
+								<tr>
+									<td class="rank">{ strconv.Itoa(i + 1) }</td>
+									<td>
+										@personLink(person.Login, view.Filter)
+									</td>
+									for _, column := range insight.Columns {
+										<td class={ "num", templ.KV("sorted", column == view.Sort) }>
+											if width := barWidth(view.Stats, person, column); column == view.Sort && width != "" {
+												<div class="bar-cell">
+													<span class="bar"><span style={ width }></span></span>
+													<span>{ cellOf(person, column, view.Now) }</span>
+												</div>
+											} else {
+												{ cellOf(person, column, view.Now) }
+											}
+										</td>
+									}
+									<td class="num">{ strconv.Itoa(person.OpenPRs) }</td>
+									<td class={ "num", templ.KV("warn", person.PendingReviews > 0) }>{ strconv.Itoa(person.PendingReviews) }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				<footer class="card-foot">
+					<span class="foot-label">Medians</span>
+					<span class="chip">cycle time { formatMedian(view.Medians.Cycle) }</span>
+					<span class="chip">review response { formatMedian(view.Medians.ReviewResponse) }</span>
+					<span class="chip">PR size { strconv.Itoa(view.Medians.Size) } lines</span>
+					<span class="chip">{ strconv.Itoa(view.Medians.Reviews) } reviews</span>
+					<span class="chip">{ strconv.Itoa(view.Medians.ActiveDays) } active days</span>
+				</footer>
+			}
+		</section>
+	}
+}
+
+templ reposPage(meta pageMeta, view reposView) {
+	@layout(meta) {
+		@pageHead("Repositories", countNoun(len(view.Repos), "repository", "repositories")+" with pull request activity, "+windowSentence(view.Filter.WindowDays)+".") {
+			@windowPicker(windowLinks(view.Filter, reposURL))
+		}
+		if len(view.Repos) == 0 {
+			<section class="card">
+				@empty("No pull requests synced yet.")
+			</section>
+		} else {
+			<div class="repo-grid">
+				for _, repo := range view.Repos {
+					@repoCard(repo, view)
+				}
+			</div>
+		}
+	}
+}
+
+templ repoCard(repo insight.RepoStats, view reposView) {
+	<article class="card repo-card">
+		<div class="repo-head">
+			<a class="repo-name" href={ templ.SafeURL(contributorsURL(filter{Repo: repo.Repo, WindowDays: view.Filter.WindowDays}, insight.ColumnUnspecified)) }>
+				<span class="repo-owner">{ repoOwnerOf(repo.Repo) }</span><span>{ repoNameOf(repo.Repo) }</span>
+			</a>
+			<a class="external" href={ githubURL(repo.Repo + "/pulls") } target="_blank" rel="noopener" title="Open pull requests on GitHub">↗</a>
+		</div>
+		<dl class="repo-stats">
+			<div><dt>Open</dt><dd>{ strconv.Itoa(repo.Open) }</dd></div>
+			<div><dt>Merged</dt><dd class="good">{ strconv.Itoa(repo.Merged) }</dd></div>
+			<div><dt>Stuck</dt><dd class={ templ.KV("bad", repo.Stuck > 0) }>{ strconv.Itoa(repo.Stuck) }</dd></div>
+			<div><dt>Cycle</dt><dd>{ formatMedian(repo.MedianCycle) }</dd></div>
+		</dl>
+		<div class="repo-foot">
+			<div class="avatar-stack">
+				for i, contribution := range repo.Contributors {
+					if i < stackedAvatars {
+						<a href={ templ.SafeURL(personURL(contribution.Login, filter{Repo: repo.Repo, WindowDays: view.Filter.WindowDays})) } title={ contribution.Login + " · " + countNoun(contribution.Actions, "action", "actions") }>
+							@avatar(contribution.Login, avatarSmall)
+						</a>
+					}
+				}
+				if len(repo.Contributors) > stackedAvatars {
+					<span class="avatar avatar-more">+{ strconv.Itoa(len(repo.Contributors) - stackedAvatars) }</span>
+				}
+			</div>
+			<span class="muted small">{ repoActivitySentence(repo, view.Now) }</span>
+		</div>
+	</article>
+}
+
+templ personPage(meta pageMeta, view personView) {
+	@layout(meta) {
+		<section class="card hero">
+			@avatar(view.Stats.Login, avatarLarge)
+			<div class="hero-main">
+				<h1>{ view.Stats.Login }</h1>
+				<p class="subtitle">
+					if view.Stats.LastActivity.IsZero() {
+						<span class="bad">{ noActivitySentence(view.Filter) }</span>
+					} else {
+						{ lastActiveSentence(view) }
+					}
+					if view.Filter.Repo != "" {
+						{ " Showing " + view.Filter.Repo + " only." }
+					}
+				</p>
+				<a class="external-link" href={ githubURL(view.Stats.Login) } target="_blank" rel="noopener">GitHub profile ↗</a>
+			</div>
+			<div class="page-actions">
+				@windowPicker(windowLinks(view.Filter, func(f filter) string { return personURL(view.Stats.Login, f) }))
+			</div>
+		</section>
+		<div class="stats">
+			@stat("Opened", strconv.Itoa(view.Stats.Opened), "pull requests", toneNeutral)
+			@stat("Merged", strconv.Itoa(view.Stats.Merged), "pull requests", toneGood)
+			@stat("Reviews", strconv.Itoa(view.Stats.Reviews), "on others' PRs", toneNeutral)
+			@stat("Review comments", strconv.Itoa(view.Stats.ReviewComments), "", toneNeutral)
+			@stat("Commits", strconv.Itoa(view.Stats.Commits), "on pull requests", toneNeutral)
+			@stat("Active days", strconv.Itoa(view.Stats.ActiveDays), windowSentence(view.Filter.WindowDays), toneNeutral)
+		</div>
+		<div class="columns">
+			<section class="card flush">
+				@cardHead("Habits", "Compared with the median of everyone "+scopeSentence(view.Filter, "in every repository")+".")
+				<table class="table">
+					<thead><tr><th></th><th class="num">{ view.Stats.Login }</th><th class="num">Median</th><th></th></tr></thead>
+					<tbody>
+						for _, row := range habitsOf(view) {
+							<tr>
+								<td>{ row.Label }</td>
+								<td class="num strong">{ row.Person }</td>
+								<td class="num muted">{ row.Median }</td>
+								<td>
+									if row.Note.Text != "" {
+										<span class={ "note", string(row.Note.Tone) }>{ row.Note.Text }</span>
 									}
 								</td>
 							</tr>
 						}
 					</tbody>
 				</table>
-			}
-		</section>
-		<section>
-			<h2>Stuck pull requests</h2>
-			<p class="muted">Open, not draft, and waiting on the same thing for { formatDuration(view.StuckAfter) } or more.</p>
-			if len(view.Stuck) == 0 {
-				<p class="empty">Nothing is stuck.</p>
-			} else {
-				<table>
-					<thead>
-						<tr><th>Pull request</th><th>Author</th><th>Why</th><th>Waiting on</th><th>For</th></tr>
-					</thead>
-					<tbody>
-						for _, stuck := range view.Stuck {
-							<tr>
-								<td>
-									<a href={ templ.SafeURL(stuck.PullRequest.URL) } target="_blank">{ stuck.PullRequest.Repo }#{ strconv.Itoa(stuck.PullRequest.Number) }</a>
-									<div class="muted">{ stuck.PullRequest.Title }</div>
-								</td>
-								<td><a href={ templ.SafeURL(personURL(stuck.PullRequest.Author, 30)) }>{ stuck.PullRequest.Author }</a></td>
-								<td>@blockerBadge(stuck.Blocker)</td>
-								<td>@waitingOn(stuck.Blocker.Waiting, 30)</td>
-								<td>{ formatDuration(stuck.Age) }</td>
-							</tr>
-						}
-					</tbody>
-				</table>
-			}
-		</section>
-	}
-}
-
-templ windowPicker(base string, current int, column insight.Column) {
-	<div class="windows">
-		for _, days := range windowDays {
-			if base == "" {
-				<a href={ templ.SafeURL(teamURL(days, column)) } class={ templ.KV("active", days == current) }>{ strconv.Itoa(days) } days</a>
-			} else {
-				<a href={ templ.SafeURL(personURL(base, days)) } class={ templ.KV("active", days == current) }>{ strconv.Itoa(days) } days</a>
-			}
-		}
-	</div>
-}
-
-templ teamPage(meta pageMeta, view teamView) {
-	@layout(meta) {
-		<section>
-			<h2>Team ranking</h2>
-			@windowPicker("", view.WindowDays, view.Sort)
-			<table class="ranking">
-				<thead>
-					<tr>
-						<th>#</th>
-						<th>Person</th>
-						for _, column := range insight.Columns {
-							<th class={ templ.KV("sorted", column == view.Sort) } title={ columnHint(column) }>
-								<a href={ templ.SafeURL(teamURL(view.WindowDays, column)) }>{ columnLabel(column) }</a>
-							</th>
-						}
-						<th>Open PRs</th>
-						<th>Review requests</th>
-					</tr>
-				</thead>
-				<tbody>
-					for i, person := range view.Stats {
-						<tr>
-							<td class="muted">{ strconv.Itoa(i + 1) }</td>
-							<td><a href={ templ.SafeURL(personURL(person.Login, view.WindowDays)) }>{ person.Login }</a></td>
-							for _, column := range insight.Columns {
-								<td class={ templ.KV("sorted", column == view.Sort) }>{ cellOf(person, column, view.Now) }</td>
-							}
-							<td>{ strconv.Itoa(person.OpenPRs) }</td>
-							<td>{ strconv.Itoa(person.PendingReviews) }</td>
-						</tr>
-					}
-				</tbody>
-			</table>
-			<p class="muted">
-				Team medians: cycle time { formatMedian(view.Medians.Cycle) }, review response { formatMedian(view.Medians.ReviewResponse) },
-				PR size { strconv.Itoa(view.Medians.Size) } lines, { strconv.Itoa(view.Medians.Reviews) } reviews, { strconv.Itoa(view.Medians.ActiveDays) } active days.
-			</p>
-		</section>
-	}
-}
-
-templ personPage(meta pageMeta, view personView) {
-	@layout(meta) {
-		<section>
-			<h2>{ view.Stats.Login }</h2>
-			@windowPicker(view.Stats.Login, view.WindowDays, insight.ColumnUnspecified)
-			<p>
-				if view.Stats.LastActivity.IsZero() {
-					<span class="bad">No activity in the last { strconv.Itoa(view.WindowDays) } days.</span>
+			</section>
+			<section class="card">
+				@cardHead("Waiting on their review", "")
+				if len(view.AwaitingThem) == 0 {
+					@empty("No pending review requests.")
 				} else {
-					{ lastActiveSentence(view) }
-				}
-				{ strconv.Itoa(view.Stats.Opened) } PRs opened, { strconv.Itoa(view.Stats.Merged) } merged,
-				{ strconv.Itoa(view.Stats.Reviews) } reviews, { strconv.Itoa(view.Stats.ReviewComments) } review comments,
-				{ strconv.Itoa(view.Stats.Commits) } commits.
-			</p>
-		</section>
-		<section>
-			<h3>Habits compared with the team median</h3>
-			<table>
-				<thead><tr><th></th><th>{ view.Stats.Login }</th><th>Team</th><th></th></tr></thead>
-				<tbody>
-					for _, row := range habitsOf(view) {
-						<tr><td>{ row.Label }</td><td>{ row.Person }</td><td class="muted">{ row.Team }</td><td>{ row.Note }</td></tr>
-					}
-				</tbody>
-			</table>
-		</section>
-		<section>
-			<h3>Waiting on their review</h3>
-			if len(view.AwaitingThem) == 0 {
-				<p class="empty">No pending review requests.</p>
-			} else {
-				<table>
-					<thead><tr><th>Pull request</th><th>Author</th><th>Requested</th></tr></thead>
-					<tbody>
+					<ul class="rows">
 						for _, stuck := range view.AwaitingThem {
-							<tr>
-								<td><a href={ templ.SafeURL(stuck.PullRequest.URL) } target="_blank">{ stuck.PullRequest.Repo }#{ strconv.Itoa(stuck.PullRequest.Number) }</a> { stuck.PullRequest.Title }</td>
-								<td>{ stuck.PullRequest.Author }</td>
-								<td>{ formatDuration(stuck.Age) } ago</td>
-							</tr>
+							<li class="row">
+								@avatar(stuck.PullRequest.Author, avatarSmall)
+								<div class="row-main">
+									<a class="row-title" href={ templ.SafeURL(stuck.PullRequest.URL) } target="_blank" rel="noopener">{ stuck.PullRequest.Title }</a>
+									<div class="row-meta">
+										@prRef(stuck)
+										<span>by { stuck.PullRequest.Author }</span>
+									</div>
+								</div>
+								<div class="row-side"><span class="age">{ formatDuration(stuck.Age) } ago</span></div>
+							</li>
 						}
-					</tbody>
-				</table>
+					</ul>
+				}
+			</section>
+		</div>
+		<section class="card flush">
+			<header class="card-head split">
+				<div>
+					<h2>Their pull requests</h2>
+					<p>Where each one spent its time. Hover a bar for the numbers.</p>
+				</div>
+				<div class="legend">
+					<span><i class="phase-draft"></i>Draft</span>
+					<span><i class="phase-review"></i>Waiting for first review</span>
+					<span><i class="phase-author"></i>Author answering changes</span>
+					<span><i class="phase-merge"></i>Approved until merge</span>
+				</div>
+			</header>
+			if len(view.Authored) == 0 {
+				@empty("No pull requests in this window.")
+			} else {
+				<div class="table-wrap">
+					<table class="table">
+						<thead>
+							<tr><th>Pull request</th><th>State</th><th class="num">Size</th><th class="phase-col">Phases</th><th class="num">Rounds</th><th class="num">Total</th></tr>
+						</thead>
+						<tbody>
+							for _, row := range view.Authored {
+								<tr>
+									<td class="pr-cell">
+										<a class="row-title" href={ templ.SafeURL(row.PullRequest.URL) } target="_blank" rel="noopener">{ row.PullRequest.Title }</a>
+										<div class="row-meta"><span class="pr-ref">{ row.PullRequest.Repo }#{ strconv.Itoa(row.PullRequest.Number) }</span></div>
+									</td>
+									<td>
+										if row.PullRequest.IsOpen() {
+											@blockerBadge(row.Blocker)
+										} else {
+											<span class={ stateClass(row.PullRequest.State) }>{ strings.ToLower(row.PullRequest.State.String()) }</span>
+										}
+									</td>
+									<td class="num nowrap">
+										<span class="good">+{ strconv.Itoa(row.PullRequest.Additions) }</span>
+										<span class="bad">−{ strconv.Itoa(row.PullRequest.Deletions) }</span>
+									</td>
+									<td class="phase-col">
+										<div class="phase-bar" title={ phaseSummary(row.Phases) }>
+											for _, segment := range phaseSegmentsOf(row.Phases) {
+												<span class={ segment.Class } style={ segment.Width }></span>
+											}
+										</div>
+									</td>
+									<td class="num">{ strconv.Itoa(row.Phases.ReviewRounds) }</td>
+									<td class="num nowrap">{ formatDuration(row.Phases.Cycle) }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
 			}
-		</section>
-		<section>
-			<h3>Their pull requests</h3>
-			<p class="muted">Where each one spent its time: draft, waiting for a first review, author answering change requests, approved until merged.</p>
-			<table>
-				<thead>
-					<tr><th>Pull request</th><th>State</th><th>Size</th><th>Draft</th><th>First review</th><th>Rounds</th><th>Author response</th><th>Merge wait</th><th>Total</th></tr>
-				</thead>
-				<tbody>
-					for _, row := range view.Authored {
-						<tr>
-							<td><a href={ templ.SafeURL(row.PullRequest.URL) } target="_blank">{ row.PullRequest.Repo }#{ strconv.Itoa(row.PullRequest.Number) }</a> { row.PullRequest.Title }</td>
-							<td>
-								if row.PullRequest.IsOpen() {
-									@blockerBadge(row.Blocker)
-								} else {
-									{ strings.ToLower(row.PullRequest.State.String()) }
-								}
-							</td>
-							<td>{ strconv.Itoa(row.PullRequest.Size()) }</td>
-							<td>{ formatDuration(row.Phases.Draft) }</td>
-							<td>
-								if row.Phases.HasFirstReview {
-									{ formatDuration(row.Phases.FirstReviewWait) }
-								} else if row.PullRequest.IsOpen() {
-									{ formatDuration(row.Phases.FirstReviewWait) } <span class="muted">(none yet)</span>
-								} else {
-									<span class="muted">no review</span>
-								}
-							</td>
-							<td>{ strconv.Itoa(row.Phases.ReviewRounds) }</td>
-							<td>{ formatDuration(row.Phases.AuthorResponse) }</td>
-							<td>{ formatDuration(row.Phases.MergeWait) }</td>
-							<td>{ formatDuration(row.Phases.Cycle) }</td>
-						</tr>
-					}
-				</tbody>
-			</table>
 		</section>
 	}
 }

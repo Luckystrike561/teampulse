@@ -17,16 +17,21 @@ func TestCollector_Sync(t *testing.T) {
 
 	now := time.Date(2026, time.October, 20, 12, 0, 0, 0, time.UTC)
 	errGitHub := errors.New("github down")
+	errScopes := errors.New("viewer lookup failed")
 	pr := &model.PullRequest{ID: "PR_1"}
+	acme := FixedScope("org:acme")
+	multi := "repo:acme/api repo:acme/web"
 
 	cases := []struct {
 		name    string
+		scopes  ScopeResolver
 		setup   func(source *MockSource, store *MockStore)
 		want    int
 		wantErr error
 	}{
 		{
-			name: "Success first sync reads history a week at a time",
+			name:   "Success first sync reads history a week at a time",
+			scopes: acme,
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(time.Time{}, nil)
 				gomock.InOrder(
@@ -42,7 +47,8 @@ func TestCollector_Sync(t *testing.T) {
 			want: 1,
 		},
 		{
-			name: "Success later sync resumes with an overlap",
+			name:   "Success later sync resumes with an overlap",
+			scopes: acme,
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil)
 				source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", now.Add(-time.Hour-overlap), now).Return(nil, nil)
@@ -51,12 +57,48 @@ func TestCollector_Sync(t *testing.T) {
 			},
 		},
 		{
-			name: "Error GitHub failure keeps the progress already stored",
+			name:   "Error GitHub failure keeps the progress already stored",
+			scopes: acme,
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil)
 				source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", gomock.Any(), gomock.Any()).Return(nil, errGitHub)
 			},
 			wantErr: errGitHub,
+		},
+		{
+			name: "Success every scope resumes from its own progress",
+			scopes: func(context.Context) ([]string, error) {
+				return []string{"user:me", multi}, nil
+			},
+			setup: func(source *MockSource, store *MockStore) {
+				store.EXPECT().GetSyncedUntil(gomock.Any(), "user:me").Return(now.Add(-time.Hour), nil)
+				store.EXPECT().GetSyncedUntil(gomock.Any(), multi).Return(time.Time{}, nil)
+				gomock.InOrder(
+					source.EXPECT().ListPullRequests(gomock.Any(), "user:me", now.Add(-time.Hour-overlap), now).
+						Return([]*model.PullRequest{pr}, nil),
+					store.EXPECT().UpsertPullRequests(gomock.Any(), []*model.PullRequest{pr}).Return(nil),
+					store.EXPECT().UpsertSyncedUntil(gomock.Any(), "user:me", now).Return(nil),
+					source.EXPECT().
+						ListPullRequests(gomock.Any(), multi, now.Add(-10*24*time.Hour), now.Add(-3*24*time.Hour)).
+						Return([]*model.PullRequest{pr, pr}, nil),
+					store.EXPECT().UpsertPullRequests(gomock.Any(), []*model.PullRequest{pr, pr}).Return(nil),
+					store.EXPECT().
+						UpsertSyncedUntil(gomock.Any(), multi, now.Add(-3*24*time.Hour)).Return(nil),
+					source.EXPECT().
+						ListPullRequests(gomock.Any(), multi, now.Add(-3*24*time.Hour), now).Return(nil, nil),
+					store.EXPECT().UpsertPullRequests(gomock.Any(), gomock.Len(0)).Return(nil),
+					store.EXPECT().UpsertSyncedUntil(gomock.Any(), multi, now).Return(nil),
+				)
+			},
+			want: 3,
+		},
+		{
+			name: "Error scope listing fails before any sync",
+			scopes: func(context.Context) ([]string, error) {
+				return nil, errScopes
+			},
+			setup:   func(*MockSource, *MockStore) {},
+			wantErr: errScopes,
 		},
 	}
 	for _, c := range cases {
@@ -66,7 +108,7 @@ func TestCollector_Sync(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			source, store := NewMockSource(ctrl), NewMockStore(ctrl)
 			c.setup(source, store)
-			collector := NewCollector(source, store, "org:acme",
+			collector := NewCollector(source, store, c.scopes,
 				WithHistory(10*24*time.Hour), WithClock(func() time.Time { return now }))
 
 			got, err := collector.Sync(context.Background())

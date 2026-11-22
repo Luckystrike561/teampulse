@@ -1,10 +1,12 @@
 # teampulse
 
-A small web app that watches a team's GitHub pull requests and answers three questions every morning:
+A small web app that watches the GitHub pull requests of your repositories and answers three questions every morning:
 
 - **Who should I check in with?** People with no pull request, review, comment or commit for N working days.
 - **What is stuck, and on whom?** Open pull requests waiting on the same thing for too long, with the reason: no reviewer, waiting for review, CI failing, changes requested, approved but not merged.
-- **How does each person work?** A ranking per metric over 7, 30 or 90 days, and a page per person comparing their habits with the team median, so good workflows can be shared.
+- **How does each person work?** A ranking of every contributor per metric over 7, 30 or 90 days, and a page per person comparing their habits with the median, so good workflows can be shared.
+
+Every page can be narrowed to one repository with the picker in the top bar, and the **Repositories** page lists each repository with its open, merged and stuck pull requests and its contributors.
 
 Built with Go, [templ](https://templ.guide) and [htmx](https://htmx.org). Data lives in SQLite, so pages never call GitHub.
 
@@ -20,8 +22,9 @@ flowchart LR
 ```
 
 - The **collector** searches `is:pr <scope> updated:<from>..<to>` one week at a time (GitHub caps a search at 1,000 results) and stores each pull request with its timeline: ready for review, review requests, reviews and their comments, conversation comments, commits, merge, and the CI state of the head commit. The first run reads `history_days` back. Later runs resume where the previous one stopped, every `sync.interval` or when **Sync now** is pressed.
+- With `scope: viewer`, the collector asks GitHub at the start of every sync which repositories the token can reach. It syncs `user:<you>`, one `org:<name>` per organization you belong to, and a `repo:<owner/name>` for each remaining repository you own or collaborate on. Every scope keeps its own sync progress, so a newly discovered repository gets a full history backfill while known ones resume where they stopped.
 - The **webhook** (optional) refetches the one pull request a `pull_request`, `pull_request_review`, `pull_request_review_comment`, `issue_comment` or `check_suite` delivery is about, so pages stay current between syncs.
-- **insight** is pure Go over the stored pull requests: phases of a pull request, what an open one waits for, per-person stats, ranking, team medians and check-ins.
+- **insight** is pure Go over the stored pull requests: phases of a pull request, what an open one waits for, per-person and per-repository stats, ranking, medians and check-ins.
 
 ### Metrics
 
@@ -75,7 +78,7 @@ Settings come from an optional YAML file (`-config teampulse.yaml`, see [teampul
 | Key | Default | Meaning |
 |---|---|---|
 | `github.token` / `github.token_file` | required | Token, or a file holding it |
-| `github.scope` | required | Search qualifiers selecting pull requests: `org:acme`, or `repo:acme/api repo:acme/web` |
+| `github.scope` | required | Search qualifiers selecting pull requests, such as `org:acme` or `repo:acme/api repo:acme/web`, kept as one search. `viewer` syncs every repository the token's user owns, collaborates on or reaches through an organization |
 | `github.endpoint` | `https://api.github.com/graphql` | GraphQL endpoint, for GitHub Enterprise Server |
 | `team.members` | everyone active in scope | Logins tracked (space separated in the environment). Bots are always left out |
 | `team.quiet_working_days` | `3` | Working days without activity before someone is listed for a check-in |

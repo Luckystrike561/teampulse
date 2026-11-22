@@ -26,8 +26,10 @@ var windowDays = []int{7, 30, 90}
 
 const (
 	defaultWindowDays = 30
+	defaultColumn     = insight.ColumnMerged
 	navToday          = "today"
-	navTeam           = "team"
+	navContributors   = "contributors"
+	navRepos          = "repos"
 )
 
 // PullRequestLister reads the stored pull requests.
@@ -41,9 +43,8 @@ type Syncer interface {
 	Status() collector.Status
 }
 
-// Settings are the team rules pages apply.
+// Settings are the rules pages apply.
 type Settings struct {
-	Scope            string
 	Members          []string
 	QuietWorkingDays int
 	StuckAfter       time.Duration
@@ -66,7 +67,8 @@ func NewServer(prs PullRequestLister, syncer Syncer, settings Settings) *Server 
 func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /static/", http.FileServerFS(static))
 	mux.HandleFunc("GET /{$}", s.handleToday)
-	mux.HandleFunc("GET /team", s.handleTeam)
+	mux.HandleFunc("GET /contributors", s.handleContributors)
+	mux.HandleFunc("GET /repos", s.handleRepos)
 	mux.HandleFunc("GET /people/{login}", s.handlePerson)
 	mux.HandleFunc("GET /sync", s.handleSyncStatus)
 	mux.HandleFunc("POST /sync", s.handleSync)
@@ -78,18 +80,42 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, component templ.
 	}
 }
 
-func (s *Server) loadPullRequests(
-	w http.ResponseWriter, r *http.Request, since time.Time,
-) ([]*model.PullRequest, bool) {
+// page is the pull requests a page reads, narrowed to its repository, and
+// every repository seen over its window for the picker.
+type page struct {
+	PullRequests []*model.PullRequest
+	Repos        []string
+	Filter       filter
+	Since        time.Time
+	Now          time.Time
+}
+
+func (s *Server) loadPage(w http.ResponseWriter, r *http.Request, f filter) (page, bool) {
+	now := s.now()
+	since := now.AddDate(0, 0, -f.WindowDays)
+
 	prs, err := s.prs.ListPullRequests(r.Context(), since)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "couldn't list pull requests", "error", err)
 		http.Error(w, "couldn't load pull requests", http.StatusInternalServerError)
 
-		return nil, false
+		return page{}, false
 	}
 
-	return prs, true
+	repos := insight.ListRepos(prs)
+	if f.Repo != "" && !slices.Contains(repos, f.Repo) {
+		repos = append(repos, f.Repo)
+	}
+
+	return page{PullRequests: inRepo(prs, f.Repo), Repos: repos, Filter: f, Since: since, Now: now}, true
+}
+
+func inRepo(prs []*model.PullRequest, repo string) []*model.PullRequest {
+	if repo == "" {
+		return prs
+	}
+
+	return slices.DeleteFunc(prs, func(pr *model.PullRequest) bool { return pr.Repo != repo })
 }
 
 func (s *Server) syncView() syncView {
@@ -103,27 +129,20 @@ func (s *Server) syncView() syncView {
 	return view
 }
 
-func (s *Server) meta(title, active string) pageMeta {
-	return pageMeta{Title: title, Active: active, Scope: s.settings.Scope, Sync: s.syncView()}
+func (s *Server) meta(title, active string, r *http.Request, p page) pageMeta {
+	return pageMeta{
+		Title:         title,
+		Active:        active,
+		Path:          r.URL.Path,
+		Repos:         p.Repos,
+		Filter:        p.Filter,
+		Sync:          s.syncView(),
+		HasRepoPicker: active != navRepos,
+	}
 }
 
-func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
-	now := s.now()
-	since := now.AddDate(0, 0, -defaultWindowDays)
-
-	prs, ok := s.loadPullRequests(w, r, since)
-	if !ok {
-		return
-	}
-
-	stats := insight.ListPersonStats(prs, s.settings.Members, since, now)
-	s.render(w, r, todayPage(s.meta("Today", navToday), todayView{
-		Now:              now,
-		QuietWorkingDays: s.settings.QuietWorkingDays,
-		StuckAfter:       s.settings.StuckAfter,
-		CheckIns:         insight.ListCheckIns(stats, prs, since, now, s.settings.QuietWorkingDays),
-		Stuck:            insight.ListStuck(prs, now, s.settings.StuckAfter),
-	}))
+func parseFilter(r *http.Request) filter {
+	return filter{Repo: r.URL.Query().Get("repo"), WindowDays: parseWindow(r)}
 }
 
 func parseWindow(r *http.Request) int {
@@ -135,53 +154,90 @@ func parseWindow(r *http.Request) int {
 	return days
 }
 
-func (s *Server) handleTeam(w http.ResponseWriter, r *http.Request) {
-	now := s.now()
-	window := parseWindow(r)
-	since := now.AddDate(0, 0, -window)
+func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
+	f := parseFilter(r)
+	f.WindowDays = defaultWindowDays
 
-	prs, ok := s.loadPullRequests(w, r, since)
+	p, ok := s.loadPage(w, r, f)
+	if !ok {
+		return
+	}
+
+	stats := insight.ListPersonStats(p.PullRequests, s.settings.Members, p.Since, p.Now)
+	s.render(w, r, todayPage(s.meta("Today", navToday, r, p), todayView{
+		Now:              p.Now,
+		Filter:           f,
+		Overview:         insight.OverviewOf(p.PullRequests, stats, p.Since, p.Now),
+		QuietWorkingDays: s.settings.QuietWorkingDays,
+		StuckAfter:       s.settings.StuckAfter,
+		CheckIns:         insight.ListCheckIns(stats, p.PullRequests, p.Since, p.Now, s.settings.QuietWorkingDays),
+		Stuck:            insight.ListStuck(p.PullRequests, p.Now, s.settings.StuckAfter),
+		RepoCount:        len(p.Repos),
+	}))
+}
+
+func (s *Server) handleContributors(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.loadPage(w, r, parseFilter(r))
 	if !ok {
 		return
 	}
 
 	column := insight.ParseColumn(r.URL.Query().Get("sort"))
 	if column == insight.ColumnUnspecified {
-		column = insight.ColumnMerged
+		column = defaultColumn
 	}
 
-	stats := insight.ListPersonStats(prs, s.settings.Members, since, now)
+	stats := insight.ListPersonStats(p.PullRequests, s.settings.Members, p.Since, p.Now)
 	insight.SortPersonStats(stats, column)
-	s.render(w, r, teamPage(s.meta("Team", navTeam), teamView{
-		Now:        now,
-		Stats:      stats,
-		Medians:    insight.TeamMediansOf(stats),
-		Sort:       column,
-		WindowDays: window,
+
+	meta := s.meta("Contributors", navContributors, r, p)
+	if column != defaultColumn {
+		meta.Sort = column.Key()
+	}
+
+	s.render(w, r, contributorsPage(meta, contributorsView{
+		Now:     p.Now,
+		Filter:  p.Filter,
+		Stats:   stats,
+		Medians: insight.MediansOf(stats),
+		Sort:    column,
+	}))
+}
+
+func (s *Server) handleRepos(w http.ResponseWriter, r *http.Request) {
+	f := parseFilter(r)
+	f.Repo = ""
+
+	p, ok := s.loadPage(w, r, f)
+	if !ok {
+		return
+	}
+
+	s.render(w, r, reposPage(s.meta("Repositories", navRepos, r, p), reposView{
+		Now:    p.Now,
+		Filter: f,
+		Repos:  insight.ListRepoStats(p.PullRequests, p.Since, p.Now, s.settings.StuckAfter),
 	}))
 }
 
 func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 	login := r.PathValue("login")
-	now := s.now()
-	window := parseWindow(r)
-	since := now.AddDate(0, 0, -window)
 
-	prs, ok := s.loadPullRequests(w, r, since)
+	p, ok := s.loadPage(w, r, parseFilter(r))
 	if !ok {
 		return
 	}
 
-	team := insight.ListPersonStats(prs, s.settings.Members, since, now)
-	person := insight.ListPersonStats(prs, []string{login}, since, now)[0]
-	s.render(w, r, personPage(s.meta(login, navTeam), personView{
-		Now:           now,
+	everyone := insight.ListPersonStats(p.PullRequests, s.settings.Members, p.Since, p.Now)
+	person := insight.ListPersonStats(p.PullRequests, []string{login}, p.Since, p.Now)[0]
+	s.render(w, r, personPage(s.meta(login, navContributors, r, p), personView{
+		Now:           p.Now,
+		Filter:        p.Filter,
 		Stats:         person,
-		Medians:       insight.TeamMediansOf(team),
-		WindowDays:    window,
-		Authored:      authoredBy(prs, login, since, now),
-		AwaitingThem:  awaitingReviewFrom(prs, login, now),
-		QuietWorkDays: insight.WorkingDaysBetween(person.LastActivity, now),
+		Medians:       insight.MediansOf(everyone),
+		Authored:      authoredBy(p.PullRequests, login, p.Since, p.Now),
+		AwaitingThem:  awaitingReviewFrom(p.PullRequests, login, p.Now),
+		QuietWorkDays: insight.WorkingDaysBetween(person.LastActivity, p.Now),
 	}))
 }
 

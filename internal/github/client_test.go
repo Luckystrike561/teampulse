@@ -118,3 +118,44 @@ func TestClient_ListPullRequests_errors(t *testing.T) {
 		})
 	}
 }
+
+func TestClient_ListViewerScopes(t *testing.T) {
+	t.Parallel()
+
+	var cursors []any
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req graphqlRequest
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+
+		cursors = append(cursors, req.Variables["after"])
+		if req.Variables["after"] == nil {
+			_, _ = w.Write([]byte(`{"data":{"viewer":{"login":"me",
+				"organizations":{"nodes":[{"login":"zeta"},{"login":"acme"}]},
+				"repositories":{"pageInfo":{"hasNextPage":true,"endCursor":"c1"},"nodes":[
+					{"nameWithOwner":"me/own"},
+					{"nameWithOwner":"acme/api"},
+					{"nameWithOwner":"rcieri/tui"}]}}}}`))
+
+			return
+		}
+
+		_, _ = w.Write([]byte(`{"data":{"viewer":{"login":"me",
+			"organizations":{"nodes":[{"login":"zeta"},{"login":"acme"}]},
+			"repositories":{"pageInfo":{"hasNextPage":false,"endCursor":""},"nodes":[
+				{"nameWithOwner":"Zeta/web"},
+				{"nameWithOwner":"alice/quoted"},
+				{"nameWithOwner":"rcieri/tui"}]}}}}`))
+	}))
+	defer server.Close()
+
+	client := NewClient("token", WithEndpoint(server.URL))
+
+	scopes, err := client.ListViewerScopes(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []any{nil, "c1"}, cursors)
+	assert.Equal(t, []string{
+		"user:me", "org:acme", "org:zeta", "repo:alice/quoted", "repo:rcieri/tui",
+	}, scopes)
+}

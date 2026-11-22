@@ -44,14 +44,25 @@ type Status struct {
 	IsRunning  bool
 }
 
-// Collector syncs the pull requests of one search scope into a store.
+// ScopeResolver lists the GitHub search scopes to sync, each one a set of
+// search qualifiers such as "org:acme" or "repo:acme/api repo:acme/web".
+type ScopeResolver func(ctx context.Context) ([]string, error)
+
+// FixedScope returns a resolver that always yields the single configured
+// scope, however many qualifiers it holds.
+func FixedScope(scope string) ScopeResolver {
+	return func(context.Context) ([]string, error) { return []string{scope}, nil }
+}
+
+// Collector syncs the pull requests of the search scopes a resolver lists
+// into a store, each scope keeping its own sync progress.
 type Collector struct {
 	source  Source
 	store   Store
 	now     func() time.Time
 	trigger chan struct{}
 	status  Status
-	scope   string
+	scopes  ScopeResolver
 	history time.Duration
 	chunk   time.Duration
 	mu      sync.Mutex
@@ -70,13 +81,13 @@ func WithClock(now func() time.Time) Option {
 	return func(c *Collector) { c.now = now }
 }
 
-// NewCollector returns a collector syncing the pull requests matching
-// scope, a GitHub search qualifier such as "org:acme".
-func NewCollector(source Source, store Store, scope string, opts ...Option) *Collector {
+// NewCollector returns a collector syncing the pull requests matching every
+// scope that scopes lists at the start of each sync.
+func NewCollector(source Source, store Store, scopes ScopeResolver, opts ...Option) *Collector {
 	collector := &Collector{
 		source:  source,
 		store:   store,
-		scope:   scope,
+		scopes:  scopes,
 		history: defaultHistory,
 		chunk:   defaultChunk,
 		now:     time.Now,
@@ -89,45 +100,28 @@ func NewCollector(source Source, store Store, scope string, opts ...Option) *Col
 	return collector
 }
 
-// Sync fetches every pull request updated since the previous sync, one
-// week at a time, and returns how many it stored.
+// Sync resolves the scopes, then fetches the pull requests of each one
+// updated since its previous sync, a week at a time, and returns how many it
+// stored. A scope never synced before reads the whole history.
 func (c *Collector) Sync(ctx context.Context) (int, error) {
-	syncedUntil, err := c.store.GetSyncedUntil(ctx, c.scope)
+	scopes, err := c.scopes(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("couldn't read sync state: %w", err)
-	}
-
-	now := c.now().UTC()
-
-	from := now.Add(-c.history)
-	if syncedUntil.After(from) {
-		from = syncedUntil.Add(-overlap)
+		return 0, fmt.Errorf("couldn't list scopes: %w", err)
 	}
 
 	synced := 0
 
-	for from.Before(now) {
-		to := from.Add(c.chunk)
-		if to.After(now) {
-			to = now
+	for _, scope := range scopes {
+		if err := ctx.Err(); err != nil {
+			return synced, err
 		}
 
-		prs, err := c.source.ListPullRequests(ctx, c.scope, from, to)
+		count, err := c.syncScope(ctx, scope)
+		synced += count
+
 		if err != nil {
-			return synced, fmt.Errorf("couldn't list pull requests updated %s..%s: %w",
-				from.Format(time.DateOnly), to.Format(time.DateOnly), err)
+			return synced, fmt.Errorf("couldn't sync scope %q: %w", scope, err)
 		}
-
-		if err := c.store.UpsertPullRequests(ctx, prs); err != nil {
-			return synced, fmt.Errorf("couldn't store pull requests: %w", err)
-		}
-
-		if err := c.store.UpsertSyncedUntil(ctx, c.scope, to); err != nil {
-			return synced, fmt.Errorf("couldn't record sync state: %w", err)
-		}
-
-		synced += len(prs)
-		from = to
 	}
 
 	return synced, nil
@@ -186,9 +180,9 @@ func (c *Collector) runOnce(ctx context.Context) {
 
 	synced, err := c.Sync(ctx)
 	if err != nil {
-		slog.ErrorContext(ctx, "couldn't sync pull requests", "error", err, "scope", c.scope)
+		slog.ErrorContext(ctx, "couldn't sync pull requests", "error", err)
 	} else {
-		slog.InfoContext(ctx, "synced pull requests", "scope", c.scope, "count", synced,
+		slog.InfoContext(ctx, "synced pull requests", "count", synced,
 			"duration", c.now().Sub(started).Round(time.Millisecond))
 	}
 
@@ -207,4 +201,46 @@ func (c *Collector) setStatus(status Status) {
 	defer c.mu.Unlock()
 
 	c.status = status
+}
+
+func (c *Collector) syncScope(ctx context.Context, scope string) (int, error) {
+	syncedUntil, err := c.store.GetSyncedUntil(ctx, scope)
+	if err != nil {
+		return 0, fmt.Errorf("couldn't read sync state: %w", err)
+	}
+
+	now := c.now().UTC()
+
+	from := now.Add(-c.history)
+	if syncedUntil.After(from) {
+		from = syncedUntil.Add(-overlap)
+	}
+
+	synced := 0
+
+	for from.Before(now) {
+		to := from.Add(c.chunk)
+		if to.After(now) {
+			to = now
+		}
+
+		prs, err := c.source.ListPullRequests(ctx, scope, from, to)
+		if err != nil {
+			return synced, fmt.Errorf("couldn't list pull requests updated %s..%s: %w",
+				from.Format(time.DateOnly), to.Format(time.DateOnly), err)
+		}
+
+		if err := c.store.UpsertPullRequests(ctx, prs); err != nil {
+			return synced, fmt.Errorf("couldn't store pull requests: %w", err)
+		}
+
+		if err := c.store.UpsertSyncedUntil(ctx, scope, to); err != nil {
+			return synced, fmt.Errorf("couldn't record sync state: %w", err)
+		}
+
+		synced += len(prs)
+		from = to
+	}
+
+	return synced, nil
 }

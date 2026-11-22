@@ -21,13 +21,19 @@ type Config struct {
 	Database DatabaseConfig `mapstructure:"database"`
 }
 
+// ScopeViewer is the github.scope value that syncs every repository the
+// token's user can reach, instead of a fixed set of search qualifiers.
+const ScopeViewer = "viewer"
+
 // GitHubConfig says what to read from GitHub and with which credentials.
 type GitHubConfig struct {
 	Token     string `mapstructure:"token"`      // TEAMPULSE_GITHUB_TOKEN or TEAMPULSE_GITHUB_TOKEN_FILE, required
 	TokenFile string `mapstructure:"token_file"` // default: none
 	Endpoint  string `mapstructure:"endpoint"`   // default: "https://api.github.com/graphql"
 	// Scope holds search qualifiers selecting the pull requests, such as
-	// "org:acme" or "repo:acme/api repo:acme/web". Required.
+	// "org:acme" or "repo:acme/api repo:acme/web", or the literal "viewer"
+	// for every repository the token's user owns, collaborates on or reaches
+	// through an organization. Required.
 	Scope string `mapstructure:"scope"`
 }
 
