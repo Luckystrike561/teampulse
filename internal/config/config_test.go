@@ -38,6 +38,7 @@ team:
 	assert.Equal(t, "secret-token", cfg.GitHub.Token)
 	assert.Equal(t, "org:acme", cfg.GitHub.Scope)
 	assert.Equal(t, []string{"ann", "bob"}, cfg.Team.Members)
+	assert.Equal(t, time.UTC, cfg.Team.Location)
 	assert.Equal(t, 36*time.Hour, cfg.Team.StuckAfter)
 	assert.Equal(t, 3, cfg.Team.QuietWorkingDays)
 	assert.Equal(t, 5*time.Minute, cfg.Sync.Interval)

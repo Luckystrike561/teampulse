@@ -4,9 +4,12 @@ A small web app that watches the GitHub pull requests of your repositories and a
 
 - **Who should I check in with?** People with no pull request, review, comment or commit for N working days.
 - **What is stuck, and on whom?** Open pull requests waiting on the same thing for too long, with the reason: no reviewer, waiting for review, CI failing, changes requested, approved but not merged.
-- **How does each person work?** A ranking of every contributor per metric over 7, 30 or 90 days, and a page per person comparing their habits with the median, so good workflows can be shared.
+- **How does each person work?** A ranking of every contributor per metric over 7, 30 or 90 days with the change since the window before, and a page per person comparing their speed, quality, reviews and workload with the median, so good workflows can be shared and slowdowns caught early.
+- **Who reviews whom?** Reviewer and author pairs, and a bus factor per repository, to spot knowledge silos.
 
 Every page can be narrowed to one repository with the picker in the top bar, and the **Repositories** page lists each repository with its open, merged and stuck pull requests and its contributors.
+
+The same answers are served to AI agents as [Model Context Protocol](https://modelcontextprotocol.io) tools at `/mcp`.
 
 Built with Go, [templ](https://templ.guide) and [htmx](https://htmx.org). Data lives in SQLite, so pages never call GitHub.
 
@@ -19,25 +22,38 @@ flowchart LR
     C --> DB[(SQLite)]
     DB --> I[insight: phases, blockers, stats]
     I --> UI[web: templ + htmx]
+    I --> MCP[mcpserver: MCP tools]
 ```
 
 - The **collector** searches `is:pr <scope> updated:<from>..<to>` one week at a time (GitHub caps a search at 1,000 results) and stores each pull request with its timeline: ready for review, review requests, reviews and their comments, conversation comments, commits, merge, and the CI state of the head commit. The first run reads `history_days` back. Later runs resume where the previous one stopped, every `sync.interval` or when **Sync now** is pressed.
 - With `scope: viewer`, the collector asks GitHub at the start of every sync which repositories the token can reach. It syncs `user:<you>`, one `org:<name>` per organization you belong to, and a `repo:<owner/name>` for each remaining repository you own or collaborate on. Every scope keeps its own sync progress, so a newly discovered repository gets a full history backfill while known ones resume where they stopped.
 - The **webhook** (optional) refetches the one pull request a `pull_request`, `pull_request_review`, `pull_request_review_comment`, `issue_comment` or `check_suite` delivery is about, so pages stay current between syncs.
 - **insight** is pure Go over the stored pull requests: phases of a pull request, what an open one waits for, per-person and per-repository stats, ranking, medians and check-ins.
+- **mcpserver** exposes the insight as MCP tools over stateless streamable HTTP, optionally behind a bearer token.
 
 ### Metrics
 
 | Metric | Definition |
 |---|---|
 | Merged | Their pull requests merged in the window |
-| Cycle time | Median time from opening to merge |
-| PR size | Median added plus deleted lines of the pull requests they opened |
-| Reviews | Reviews submitted on someone else's pull request |
+| No rework | Share of their merged pull requests no review asked to change |
+| Cycle time | Median time from opening to merge. The person page also shows the slowest 10% (90th percentile) |
+| First review wait | Median time their merged pull requests waited for a first review by someone else. A team signal more than a personal one |
+| Author response | Median time they took answering change requests, over merged pull requests that had some |
+| PR size | Median added plus deleted lines of the pull requests they opened, and the share over 400 lines |
+| Closed without merge | Their pull requests closed unmerged in the window |
+| Reviews | Reviews submitted, split into approvals and change requests on others' pull requests |
+| Silent approvals | Approvals on a pull request they left no line or conversation comment on (a review's summary text is not collected) |
+| Reviews received | Reviews by other people on their pull requests |
 | Review response | Median time from being asked for a review to submitting one |
+| Review requests waiting | Summed age of the open review requests still waiting on them |
 | Review comments | Comments inside reviews and on diff lines |
 | Commits | Commits on pull requests, by commit author |
 | Active days | Days with any of the above |
+| Repositories | Repositories they were active in |
+| Off-hours | Share of their activity on weekends or outside 8:00 to 20:00 in `team.time_zone`. Shown on the person page only, as a burnout signal |
+| Trend | The same counts over the window just before, shown as `+2` or `−1` |
+| Bus factor (per repo) | Fewest contributors whose actions add up to half of the repository's |
 | Phases (per PR) | Draft, wait for first review, review rounds, author response to change requests, approved until merge |
 
 A pull request's blocker is decided in this order: draft, CI failing, changes requested after the last push, pending reviewers, approved after the last push, otherwise nobody was asked to review.
@@ -83,15 +99,41 @@ Settings come from an optional YAML file (`-config teampulse.yaml`, see [teampul
 | `team.members` | everyone active in scope | Logins tracked (space separated in the environment). Bots are always left out |
 | `team.quiet_working_days` | `3` | Working days without activity before someone is listed for a check-in |
 | `team.stuck_after` | `24h` | How long a pull request waits on the same thing before it is listed as stuck |
+| `team.time_zone` | `UTC` | IANA time zone working hours are judged in, such as `Europe/Paris` |
 | `sync.interval` | `15m` | Time between syncs |
 | `sync.history_days` | `90` | How far back the first sync reads |
 | `server.listen_address` | `:8080` | Address to listen on |
 | `server.webhook_secret` / `server.webhook_secret_file` | disabled | Enables `POST /webhook` with this secret |
+| `server.mcp_token` / `server.mcp_token_file` | none | Bearer token `/mcp` requires. Without it `/mcp` is as open as the pages |
 | `database.path` | `teampulse.db` | SQLite database file |
 
 ### Webhook
 
 Add an organization (or repository) webhook pointing at `https://<host>/webhook`, content type `application/json`, with the secret from `server.webhook_secret`, and select the events *Pull requests*, *Pull request reviews*, *Pull request review comments*, *Issue comments* and *Check suites*. Deliveries with a wrong signature are refused with `401`.
+
+### MCP
+
+`/mcp` is a streamable HTTP MCP endpoint (stateless, so it works behind a load balancer or gateway). Point any MCP client at `https://<host>/mcp`, with the header `Authorization: Bearer <token>` when `server.mcp_token` is set. Browser cross-origin requests are refused.
+
+| Tool | Answers |
+|---|---|
+| `get_overview` | Open, awaiting review and merged pull requests, active contributors, repositories |
+| `list_check_ins` | People quiet for `team.quiet_working_days`, with their open pull requests and blockers |
+| `list_stuck_pull_requests` | Open pull requests waiting longer than `team.stuck_after`, why, and on whom |
+| `list_contributors` | Every contributor ranked on one metric, with the medians and each person's counts over the window before |
+| `get_person` | One person's stats against the medians and the window before, their pull requests' phases, reviews waiting on them, who reviews them and whom they review, off-hours share |
+| `list_review_pairs` | Reviews each person gave on each author's pull requests |
+| `list_repositories` | Each repository's open, merged and stuck pull requests, contributors and bus factor |
+| `get_sync_status` | Whether a sync is running and how the latest one ended |
+| `start_sync` | Starts a sync, like **Sync now** |
+
+The read tools take an optional `repo` (`owner/name`) and `window_days` (1 to 365, default 30), except `list_stuck_pull_requests`, which only takes `repo`, and `list_repositories`, which only takes `window_days`. Durations are returned in hours.
+
+For a local client such as Claude Code:
+
+```sh
+claude mcp add --transport http teampulse http://localhost:8080/mcp --header "Authorization: Bearer $TOKEN"
+```
 
 ## Development
 
@@ -113,4 +155,5 @@ templ, sqlc and mockgen are Go tool dependencies (`go tool templ`), so no separa
 | `internal/store` | SQLite through sqlc (`queries/`, `migrations/`) |
 | `internal/insight` | Phases, blockers, stats, ranking, check-ins |
 | `internal/web` | Handlers, templ pages, vendored htmx |
+| `internal/mcpserver` | MCP tools over streamable HTTP, bearer token check |
 | `internal/webhook` | Signature check and event routing |

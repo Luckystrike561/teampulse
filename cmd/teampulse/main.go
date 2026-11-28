@@ -13,10 +13,12 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // team.time_zone must resolve in a container image without zoneinfo
 
 	"github.com/Luckystrike561/teampulse/internal/collector"
 	"github.com/Luckystrike561/teampulse/internal/config"
 	"github.com/Luckystrike561/teampulse/internal/github"
+	"github.com/Luckystrike561/teampulse/internal/mcpserver"
 	"github.com/Luckystrike561/teampulse/internal/store"
 	"github.com/Luckystrike561/teampulse/internal/web"
 	"github.com/Luckystrike561/teampulse/internal/webhook"
@@ -67,6 +69,7 @@ func run() error {
 
 	mux := http.NewServeMux()
 	web.NewServer(db, sync, web.Settings{
+		Location:         cfg.Team.Location,
 		Members:          cfg.Team.Members,
 		QuietWorkingDays: cfg.Team.QuietWorkingDays,
 		StuckAfter:       cfg.Team.StuckAfter,
@@ -76,11 +79,27 @@ func run() error {
 		mux.Handle("POST /webhook", webhook.NewHandler(sync, cfg.Server.WebhookSecret))
 	}
 
+	mux.Handle("/mcp", mcpHandler(cfg, db, sync))
+
 	return serve(ctx, &http.Server{
 		Addr:              cfg.Server.ListenAddress,
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	})
+}
+
+func mcpHandler(cfg *config.Config, prs mcpserver.PullRequestLister, syncer mcpserver.Syncer) http.Handler {
+	handler := mcpserver.NewServer(prs, syncer, mcpserver.Settings{
+		Location:         cfg.Team.Location,
+		Members:          cfg.Team.Members,
+		QuietWorkingDays: cfg.Team.QuietWorkingDays,
+		StuckAfter:       cfg.Team.StuckAfter,
+	}).Handler()
+	if cfg.Server.MCPToken == "" {
+		return handler
+	}
+
+	return mcpserver.RequireBearerToken(cfg.Server.MCPToken, handler)
 }
 
 func serve(ctx context.Context, server *http.Server) error {

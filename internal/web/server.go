@@ -3,7 +3,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"embed"
 	"log/slog"
@@ -45,6 +44,7 @@ type Syncer interface {
 
 // Settings are the rules pages apply.
 type Settings struct {
+	Location         *time.Location
 	Members          []string
 	QuietWorkingDays int
 	StuckAfter       time.Duration
@@ -81,9 +81,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, component templ.
 }
 
 // page is the pull requests a page reads, narrowed to its repository, and
-// every repository seen over its window for the picker.
+// every repository seen over its window for the picker. Previous reaches
+// back one more window, for trends.
 type page struct {
 	PullRequests []*model.PullRequest
+	Previous     []*model.PullRequest
 	Repos        []string
 	Filter       filter
 	Since        time.Time
@@ -94,7 +96,7 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request, f filter) (pag
 	now := s.now()
 	since := now.AddDate(0, 0, -f.WindowDays)
 
-	prs, err := s.prs.ListPullRequests(r.Context(), since)
+	all, err := s.prs.ListPullRequests(r.Context(), insight.PreviousSince(since, now))
 	if err != nil {
 		slog.ErrorContext(r.Context(), "couldn't list pull requests", "error", err)
 		http.Error(w, "couldn't load pull requests", http.StatusInternalServerError)
@@ -102,12 +104,21 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request, f filter) (pag
 		return page{}, false
 	}
 
+	prs := insight.ListUpdatedSince(all, since)
+
 	repos := insight.ListRepos(prs)
 	if f.Repo != "" && !slices.Contains(repos, f.Repo) {
 		repos = append(repos, f.Repo)
 	}
 
-	return page{PullRequests: inRepo(prs, f.Repo), Repos: repos, Filter: f, Since: since, Now: now}, true
+	return page{
+		PullRequests: inRepo(prs, f.Repo),
+		Previous:     inRepo(all, f.Repo),
+		Repos:        repos,
+		Filter:       f,
+		Since:        since,
+		Now:          now,
+	}, true
 }
 
 func inRepo(prs []*model.PullRequest, repo string) []*model.PullRequest {
@@ -196,11 +207,13 @@ func (s *Server) handleContributors(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.render(w, r, contributorsPage(meta, contributorsView{
-		Now:     p.Now,
-		Filter:  p.Filter,
-		Stats:   stats,
-		Medians: insight.MediansOf(stats),
-		Sort:    column,
+		Now:         p.Now,
+		Filter:      p.Filter,
+		Stats:       stats,
+		Previous:    insight.PreviousStatsByLogin(p.Previous, stats, p.Since, p.Now),
+		Medians:     insight.MediansOf(stats),
+		ReviewPairs: insight.ListReviewPairs(p.PullRequests, p.Since, p.Now),
+		Sort:        column,
 	}))
 }
 
@@ -230,14 +243,20 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 
 	everyone := insight.ListPersonStats(p.PullRequests, s.settings.Members, p.Since, p.Now)
 	person := insight.ListPersonStats(p.PullRequests, []string{login}, p.Since, p.Now)[0]
+	pairs := insight.ListReviewPairs(p.PullRequests, p.Since, p.Now)
 	s.render(w, r, personPage(s.meta(login, navContributors, r, p), personView{
-		Now:           p.Now,
-		Filter:        p.Filter,
-		Stats:         person,
-		Medians:       insight.MediansOf(everyone),
-		Authored:      authoredBy(p.PullRequests, login, p.Since, p.Now),
-		AwaitingThem:  awaitingReviewFrom(p.PullRequests, login, p.Now),
-		QuietWorkDays: insight.WorkingDaysBetween(person.LastActivity, p.Now),
+		Now:             p.Now,
+		Filter:          p.Filter,
+		Stats:           person,
+		Previous:        insight.PreviousStatsByLogin(p.Previous, []insight.PersonStats{person}, p.Since, p.Now)[login],
+		Medians:         insight.MediansOf(everyone),
+		Authored:        insight.ListAuthored(p.PullRequests, login, p.Since, p.Now),
+		AwaitingThem:    insight.ListAwaitingReview(p.PullRequests, login, p.Now),
+		ReviewedBy:      insight.ListReviewersOf(pairs, login),
+		ReviewsFor:      insight.ListAuthorsReviewedBy(pairs, login),
+		QuietWorkDays:   insight.WorkingDaysBetween(person.LastActivity, p.Now),
+		OffHoursPercent: insight.OffHoursPercent(p.PullRequests, login, p.Since, p.Now, s.settings.Location),
+		TimeZone:        s.settings.Location.String(),
 	}))
 }
 
@@ -250,65 +269,4 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	view := s.syncView()
 	view.IsRunning = true
 	s.render(w, r, syncStatus(view))
-}
-
-// authoredRow is a pull request with its phases, for a person's page.
-type authoredRow struct {
-	PullRequest *model.PullRequest
-	Phases      insight.Phases
-	Blocker     insight.Blocker
-}
-
-func authoredBy(prs []*model.PullRequest, login string, since, now time.Time) []authoredRow {
-	var rows []authoredRow
-
-	for _, pr := range prs {
-		if pr.Author != login || (!pr.IsOpen() && pr.UpdatedAt.Before(since)) {
-			continue
-		}
-
-		row := authoredRow{PullRequest: pr, Phases: insight.PhasesOf(pr, now)}
-		if pr.IsOpen() {
-			row.Blocker = insight.BlockerOf(pr)
-		}
-
-		rows = append(rows, row)
-	}
-
-	slices.SortStableFunc(rows, func(a, b authoredRow) int {
-		if a.PullRequest.IsOpen() != b.PullRequest.IsOpen() {
-			if a.PullRequest.IsOpen() {
-				return -1
-			}
-
-			return 1
-		}
-
-		return b.PullRequest.UpdatedAt.Compare(a.PullRequest.UpdatedAt)
-	})
-
-	return rows
-}
-
-// awaitingReviewFrom includes drafts: a review request on a draft is still
-// a request the reviewer sees in their queue.
-func awaitingReviewFrom(prs []*model.PullRequest, login string, now time.Time) []insight.StuckPullRequest {
-	var waiting []insight.StuckPullRequest
-
-	for _, pr := range prs {
-		if !pr.IsOpen() || !slices.Contains(pr.PendingReviewers, login) {
-			continue
-		}
-
-		requested := insight.LastReviewRequest(pr, login)
-		waiting = append(waiting, insight.StuckPullRequest{
-			PullRequest: pr,
-			Blocker:     insight.Blocker{Kind: insight.BlockerKindAwaitingReview, Waiting: []string{login}, Since: requested},
-			Age:         now.Sub(requested),
-		})
-	}
-
-	slices.SortFunc(waiting, func(a, b insight.StuckPullRequest) int { return cmp.Compare(b.Age, a.Age) })
-
-	return waiting
 }

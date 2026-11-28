@@ -26,6 +26,9 @@ type RepoStats struct {
 	Open         int
 	Merged       int
 	Stuck        int
+	// BusFactor is the fewest contributors whose actions add up to half of
+	// the repository's or more: how few people leaving would stall it.
+	BusFactor int
 }
 
 // ListRepoStats computes the stats of every repository with a pull
@@ -113,8 +116,27 @@ func repoStats(repo string, prs []*model.PullRequest, since, now time.Time, stuc
 
 	stats.MedianCycle = medianOf(cycles)
 	stats.Contributors = rankContributions(actions)
+	stats.BusFactor = busFactorOf(stats.Contributors)
 
 	return stats
+}
+
+// busFactorOf expects contributions ordered by most actions first.
+func busFactorOf(contributions []Contribution) int {
+	total := 0
+	for _, contribution := range contributions {
+		total += contribution.Actions
+	}
+
+	covered := 0
+	for i, contribution := range contributions {
+		covered += contribution.Actions
+		if covered*2 >= total {
+			return i + 1
+		}
+	}
+
+	return 0
 }
 
 func rankContributions(actions map[string]int) []Contribution {

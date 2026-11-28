@@ -37,6 +37,33 @@ func medianInt(values []int) int {
 	return sorted[len(sorted)/2]
 }
 
+// percentileOf is the nearest-rank percentile of a sample, unknown when the
+// sample is empty.
+func percentileOf(values []time.Duration, percent int) Median {
+	if len(values) == 0 {
+		return Median{}
+	}
+
+	sorted := slices.Clone(values)
+	slices.Sort(sorted)
+
+	rank := max((len(sorted)*percent+99)/100, 1)
+
+	return Median{Value: sorted[rank-1], IsKnown: true}
+}
+
+func percentOf(part, whole int) int {
+	if whole == 0 {
+		return 0
+	}
+
+	return part * 100 / whole
+}
+
+// LargePullRequestLines is the size above which a pull request counts as
+// large: past it, reviews get slower and shallower.
+const LargePullRequestLines = 400
+
 // PersonStats is what one person did in a time window, and what they
 // have open now.
 type PersonStats struct {
@@ -44,21 +71,51 @@ type PersonStats struct {
 	Login        string
 
 	// MedianCycle runs from creation to merge over their pull requests
-	// merged in the window.
+	// merged in the window. P90Cycle is the cycle nine in ten of them beat.
 	MedianCycle Median
+	P90Cycle    Median
 	// MedianReviewResponse runs from a review request to their review.
 	MedianReviewResponse Median
+	// MedianFirstReviewWait runs from their merged pull requests asking for
+	// review to the first review by someone else: how long others made
+	// them wait.
+	MedianFirstReviewWait Median
+	// MedianAuthorResponse is the time they took answering change requests,
+	// over their merged pull requests that had some.
+	MedianAuthorResponse Median
+	// PendingReviewWait sums how long the open pull requests waiting on
+	// their review have waited so far.
+	PendingReviewWait time.Duration
 
-	Opened         int
-	Merged         int
-	MedianSize     int
-	DraftPercent   int
-	ReviewRounds   int
-	Reviews        int
-	ReviewComments int
-	Comments       int
-	Commits        int
-	ActiveDays     int
+	Opened int
+	Merged int
+	// MergedWithoutChangesPercent is the share of their merged pull requests
+	// no review asked to change.
+	MergedWithoutChangesPercent int
+	// Abandoned counts their pull requests closed without merge in the window.
+	Abandoned  int
+	MedianSize int
+	// LargePercent is the share of the pull requests they opened above
+	// LargePullRequestLines.
+	LargePercent int
+	DraftPercent int
+	ReviewRounds int
+	Reviews      int
+	// Approvals and ChangesRequested split their reviews on others' pull
+	// requests by verdict. SilentApprovals are approvals on a pull request
+	// they left no line or conversation comment on. A review's summary text
+	// is not collected, so a written approval still counts as silent.
+	Approvals        int
+	SilentApprovals  int
+	ChangesRequested int
+	// ReviewsReceived counts reviews by other people on their pull requests.
+	ReviewsReceived int
+	ReviewComments  int
+	Comments        int
+	Commits         int
+	ActiveDays      int
+	// Repos counts the repositories they were active in.
+	Repos          int
 	OpenPRs        int
 	PendingReviews int
 }
@@ -109,16 +166,23 @@ func isWithin(at, since, now time.Time) bool {
 }
 
 type activity struct {
-	days         map[string]bool
-	cycles       []time.Duration
-	sizes        []int
-	responses    []time.Duration
-	drafts       int
-	lastActivity time.Time
+	days             map[string]bool
+	repos            map[string]bool
+	lastActivity     time.Time
+	cycles           []time.Duration
+	firstReviewWaits []time.Duration
+	authorResponses  []time.Duration
+	responses        []time.Duration
+	sizes            []int
+	drafts           int
+	large            int
+	mergedClean      int
 }
 
-func (a *activity) record(at time.Time) {
+func (a *activity) record(repo string, at time.Time) {
 	a.days[at.UTC().Format(time.DateOnly)] = true
+
+	a.repos[repo] = true
 	if at.After(a.lastActivity) {
 		a.lastActivity = at
 	}
@@ -127,36 +191,38 @@ func (a *activity) record(at time.Time) {
 func personStats(prs []*model.PullRequest, login string, since, now time.Time) PersonStats {
 	stats := PersonStats{Login: login}
 
-	seen := activity{days: map[string]bool{}}
+	seen := activity{days: map[string]bool{}, repos: map[string]bool{}}
+
 	for _, pr := range prs {
-		countOwnPullRequest(&stats, &seen, pr, login, since, now)
-		countContributions(&stats, &seen, pr, login, since, now)
-
-		if pr.IsOpen() && slices.Contains(pr.PendingReviewers, login) {
-			stats.PendingReviews++
+		if pr.Author == login {
+			countOwnPullRequest(&stats, &seen, pr, since, now)
 		}
+
+		countContributions(&stats, &seen, pr, login, since, now)
+		countPendingReview(&stats, pr, login, now)
 	}
 
-	stats.MedianCycle = medianOf(seen.cycles)
-	stats.MedianSize = medianInt(seen.sizes)
-	stats.MedianReviewResponse = medianOf(seen.responses)
-	stats.ActiveDays = len(seen.days)
-
-	stats.LastActivity = seen.lastActivity
-	if stats.Opened > 0 {
-		stats.DraftPercent = seen.drafts * 100 / stats.Opened
-	}
+	summarize(&stats, &seen)
 
 	return stats
 }
 
-func countOwnPullRequest(
-	stats *PersonStats, seen *activity, pr *model.PullRequest, login string, since, now time.Time,
-) {
-	if pr.Author != login {
-		return
-	}
+func summarize(stats *PersonStats, seen *activity) {
+	stats.MedianCycle = medianOf(seen.cycles)
+	stats.P90Cycle = percentileOf(seen.cycles, 90)
+	stats.MedianSize = medianInt(seen.sizes)
+	stats.MedianReviewResponse = medianOf(seen.responses)
+	stats.MedianFirstReviewWait = medianOf(seen.firstReviewWaits)
+	stats.MedianAuthorResponse = medianOf(seen.authorResponses)
+	stats.ActiveDays = len(seen.days)
+	stats.Repos = len(seen.repos)
+	stats.LastActivity = seen.lastActivity
+	stats.DraftPercent = percentOf(seen.drafts, stats.Opened)
+	stats.LargePercent = percentOf(seen.large, stats.Opened)
+	stats.MergedWithoutChangesPercent = percentOf(seen.mergedClean, stats.Merged)
+}
 
+func countOwnPullRequest(stats *PersonStats, seen *activity, pr *model.PullRequest, since, now time.Time) {
 	if pr.IsOpen() {
 		stats.OpenPRs++
 	}
@@ -164,20 +230,59 @@ func countOwnPullRequest(
 	if isWithin(pr.CreatedAt, since, now) {
 		stats.Opened++
 
-		seen.record(pr.CreatedAt)
+		seen.record(pr.Repo, pr.CreatedAt)
 
 		seen.sizes = append(seen.sizes, pr.Size())
 		if !pr.ReadyAt.Equal(pr.CreatedAt) {
 			seen.drafts++
 		}
+
+		if pr.Size() > LargePullRequestLines {
+			seen.large++
+		}
+	}
+
+	if pr.State == model.PullRequestStateClosed && isWithin(pr.ClosedAt, since, now) {
+		stats.Abandoned++
 	}
 
 	if !pr.MergedAt.IsZero() && isWithin(pr.MergedAt, since, now) {
-		stats.Merged++
-		phases := PhasesOf(pr, now)
-		seen.cycles = append(seen.cycles, phases.Cycle)
-		stats.ReviewRounds += phases.ReviewRounds
+		countMerged(stats, seen, pr, now)
 	}
+
+	for _, event := range pr.Events {
+		if isReviewBy(event, pr.Author) && !IsBot(event.Actor) && isWithin(event.At, since, now) {
+			stats.ReviewsReceived++
+		}
+	}
+}
+
+func countMerged(stats *PersonStats, seen *activity, pr *model.PullRequest, now time.Time) {
+	stats.Merged++
+	phases := PhasesOf(pr, now)
+	seen.cycles = append(seen.cycles, phases.Cycle)
+	stats.ReviewRounds += phases.ReviewRounds
+
+	if phases.HasFirstReview {
+		seen.firstReviewWaits = append(seen.firstReviewWaits, phases.FirstReviewWait)
+	}
+
+	if phases.ReviewRounds == 0 {
+		seen.mergedClean++
+
+		return
+	}
+
+	seen.authorResponses = append(seen.authorResponses, phases.AuthorResponse)
+}
+
+func countPendingReview(stats *PersonStats, pr *model.PullRequest, login string, now time.Time) {
+	if !pr.IsOpen() || !slices.Contains(pr.PendingReviewers, login) {
+		return
+	}
+
+	stats.PendingReviews++
+	stats.PendingReviewWait += now.Sub(LastReviewRequest(pr, login))
 }
 
 func countContributions(
@@ -194,11 +299,12 @@ func countContributions(
 			continue
 		}
 
-		seen.record(event.At)
+		seen.record(pr.Repo, event.At)
 
 		switch event.Kind {
 		case model.EventKindReviewed:
 			stats.Reviews++
+			countVerdict(stats, pr, login, event.Subject)
 
 			if !requestedAt.IsZero() {
 				seen.responses = append(seen.responses, event.At.Sub(requestedAt))
@@ -216,6 +322,29 @@ func countContributions(
 	}
 }
 
+func countVerdict(stats *PersonStats, pr *model.PullRequest, login, verdict string) {
+	if pr.Author == login {
+		return
+	}
+
+	switch verdict {
+	case model.ReviewVerdictApproved:
+		stats.Approvals++
+
+		if !hasCommented(pr, login) {
+			stats.SilentApprovals++
+		}
+	case model.ReviewVerdictChangesRequested:
+		stats.ChangesRequested++
+	}
+}
+
+func hasCommented(pr *model.PullRequest, login string) bool {
+	return slices.ContainsFunc(pr.Events, func(e model.Event) bool {
+		return e.Actor == login && (e.Kind == model.EventKindReviewComment || e.Kind == model.EventKindComment)
+	})
+}
+
 // Column is a sortable column of the contributor ranking.
 type Column int
 
@@ -230,12 +359,15 @@ const (
 	ColumnCommits
 	ColumnActiveDays
 	ColumnLastActivity
+	ColumnAuthorResponse
+	ColumnMergedWithoutChanges
 )
 
 // Columns lists the sortable columns in display order.
 var Columns = []Column{
-	ColumnMerged, ColumnCycle, ColumnSize, ColumnReviews, ColumnReviewResponse,
-	ColumnReviewComments, ColumnCommits, ColumnActiveDays, ColumnLastActivity,
+	ColumnMerged, ColumnMergedWithoutChanges, ColumnCycle, ColumnSize, ColumnAuthorResponse,
+	ColumnReviews, ColumnReviewResponse, ColumnReviewComments, ColumnCommits, ColumnActiveDays,
+	ColumnLastActivity,
 }
 
 // Key is the column's name in URLs.
@@ -259,6 +391,10 @@ func (c Column) Key() string {
 		return "active_days"
 	case ColumnLastActivity:
 		return "last_activity"
+	case ColumnAuthorResponse:
+		return "author_response"
+	case ColumnMergedWithoutChanges:
+		return "merged_without_changes"
 	case ColumnUnspecified:
 		return ""
 	default:
@@ -280,7 +416,7 @@ func ParseColumn(key string) Column {
 // IsLowerBetter reports whether a smaller value ranks first, as with
 // durations and pull request size.
 func (c Column) IsLowerBetter() bool {
-	return c == ColumnCycle || c == ColumnSize || c == ColumnReviewResponse
+	return c == ColumnCycle || c == ColumnSize || c == ColumnReviewResponse || c == ColumnAuthorResponse
 }
 
 // SortPersonStats orders stats best first on column, an unknown median
@@ -315,11 +451,29 @@ func compareOn(a, b PersonStats, column Column) int {
 		return cmp.Compare(b.ActiveDays, a.ActiveDays)
 	case ColumnLastActivity:
 		return b.LastActivity.Compare(a.LastActivity)
+	case ColumnAuthorResponse:
+		return compareMedians(a.MedianAuthorResponse, b.MedianAuthorResponse)
+	case ColumnMergedWithoutChanges:
+		return compareMergedWithoutChanges(a, b)
 	case ColumnUnspecified:
 		return 0
 	default:
 		return 0
 	}
+}
+
+// compareMergedWithoutChanges ranks people who merged nothing last, since
+// their 0% means no data rather than every merge needing changes.
+func compareMergedWithoutChanges(a, b PersonStats) int {
+	if hasA, hasB := a.Merged > 0, b.Merged > 0; hasA != hasB {
+		if hasA {
+			return -1
+		}
+
+		return 1
+	}
+
+	return cmp.Compare(b.MergedWithoutChangesPercent, a.MergedWithoutChangesPercent)
 }
 
 func compareMedians(a, b Median) int {
@@ -336,49 +490,74 @@ func compareMedians(a, b Median) int {
 // Medians is the middle value of each habit across the contributors who
 // have one, for comparing a person with everyone else.
 type Medians struct {
-	Cycle          Median
-	ReviewResponse Median
-	Size           int
-	DraftPercent   int
-	Reviews        int
-	ActiveDays     int
+	Cycle                       Median
+	P90Cycle                    Median
+	ReviewResponse              Median
+	FirstReviewWait             Median
+	AuthorResponse              Median
+	Size                        int
+	LargePercent                int
+	DraftPercent                int
+	MergedWithoutChangesPercent int
+	Reviews                     int
+	ReviewsReceived             int
+	ActiveDays                  int
+}
+
+func appendKnown(values []time.Duration, median Median) []time.Duration {
+	if !median.IsKnown {
+		return values
+	}
+
+	return append(values, median.Value)
 }
 
 // MediansOf computes the medians over stats.
 func MediansOf(stats []PersonStats) Medians {
 	var (
-		cycles, responses []time.Duration
-		sizes, drafts     []int
+		cycles, p90Cycles, responses, firstReviewWaits, authorResponses []time.Duration
+		sizes, large, drafts, mergedWithoutChanges                      []int
 	)
 
 	reviews := make([]int, 0, len(stats))
+	received := make([]int, 0, len(stats))
 	days := make([]int, 0, len(stats))
 
 	for _, person := range stats {
-		if person.MedianCycle.IsKnown {
-			cycles = append(cycles, person.MedianCycle.Value)
-		}
-
-		if person.MedianReviewResponse.IsKnown {
-			responses = append(responses, person.MedianReviewResponse.Value)
-		}
+		cycles = appendKnown(cycles, person.MedianCycle)
+		p90Cycles = appendKnown(p90Cycles, person.P90Cycle)
+		responses = appendKnown(responses, person.MedianReviewResponse)
+		firstReviewWaits = appendKnown(firstReviewWaits, person.MedianFirstReviewWait)
+		authorResponses = appendKnown(authorResponses, person.MedianAuthorResponse)
 
 		if person.Opened > 0 {
 			sizes = append(sizes, person.MedianSize)
+			large = append(large, person.LargePercent)
 			drafts = append(drafts, person.DraftPercent)
 		}
 
+		if person.Merged > 0 {
+			mergedWithoutChanges = append(mergedWithoutChanges, person.MergedWithoutChangesPercent)
+		}
+
 		reviews = append(reviews, person.Reviews)
+		received = append(received, person.ReviewsReceived)
 		days = append(days, person.ActiveDays)
 	}
 
 	return Medians{
-		Cycle:          medianOf(cycles),
-		ReviewResponse: medianOf(responses),
-		Size:           medianInt(sizes),
-		DraftPercent:   medianInt(drafts),
-		Reviews:        medianInt(reviews),
-		ActiveDays:     medianInt(days),
+		Cycle:                       medianOf(cycles),
+		P90Cycle:                    medianOf(p90Cycles),
+		ReviewResponse:              medianOf(responses),
+		FirstReviewWait:             medianOf(firstReviewWaits),
+		AuthorResponse:              medianOf(authorResponses),
+		Size:                        medianInt(sizes),
+		LargePercent:                medianInt(large),
+		DraftPercent:                medianInt(drafts),
+		MergedWithoutChangesPercent: medianInt(mergedWithoutChanges),
+		Reviews:                     medianInt(reviews),
+		ReviewsReceived:             medianInt(received),
+		ActiveDays:                  medianInt(days),
 	}
 }
 

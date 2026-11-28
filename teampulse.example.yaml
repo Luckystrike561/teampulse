@@ -8,11 +8,13 @@ team:
     - cy
   quiet_working_days: 3
   stuck_after: 24h
+  time_zone: Europe/Paris
 sync:
   interval: 15m
   history_days: 90
 server:
   listen_address: ":8080"
   webhook_secret_file: /run/secrets/webhook_secret
+  mcp_token_file: /run/secrets/mcp_token
 database:
   path: teampulse.db

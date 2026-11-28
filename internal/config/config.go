@@ -43,6 +43,10 @@ type TeamConfig struct {
 	Members          []string      `mapstructure:"members"`
 	QuietWorkingDays int           `mapstructure:"quiet_working_days"` // default: 3
 	StuckAfter       time.Duration `mapstructure:"stuck_after"`        // default: 24h
+	// TimeZone is the IANA zone working hours are judged in. Default: "UTC".
+	TimeZone string `mapstructure:"time_zone"`
+	// Location is TimeZone, loaded by Load.
+	Location *time.Location `mapstructure:"-"`
 }
 
 // SyncConfig says how often and how far back GitHub is read.
@@ -57,6 +61,10 @@ type ServerConfig struct {
 	// WebhookSecret enables POST /webhook when set. Default: disabled.
 	WebhookSecret     string `mapstructure:"webhook_secret"`
 	WebhookSecretFile string `mapstructure:"webhook_secret_file"` // default: none
+	// MCPToken, when set, is the bearer token /mcp requires. Default: none,
+	// so /mcp is as open as the pages.
+	MCPToken     string `mapstructure:"mcp_token"`
+	MCPTokenFile string `mapstructure:"mcp_token_file"` // default: none
 }
 
 // DatabaseConfig locates the SQLite database.
@@ -96,6 +104,13 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 
+	location, err := time.LoadLocation(cfg.Team.TimeZone)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't use team.time_zone %q: %w", cfg.Team.TimeZone, err)
+	}
+
+	cfg.Team.Location = location
+
 	return &cfg, nil
 }
 
@@ -109,11 +124,14 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("team.members", []string{})
 	v.SetDefault("team.quiet_working_days", 3)
 	v.SetDefault("team.stuck_after", 24*time.Hour)
+	v.SetDefault("team.time_zone", "UTC")
 	v.SetDefault("sync.interval", 15*time.Minute)
 	v.SetDefault("sync.history_days", 90)
 	v.SetDefault("server.listen_address", ":8080")
 	v.SetDefault("server.webhook_secret", "")
 	v.SetDefault("server.webhook_secret_file", "")
+	v.SetDefault("server.mcp_token", "")
+	v.SetDefault("server.mcp_token_file", "")
 	v.SetDefault("database.path", "teampulse.db")
 }
 
@@ -128,8 +146,14 @@ func resolveSecrets(cfg *Config) error {
 		return fmt.Errorf("couldn't read webhook secret: %w", err)
 	}
 
+	mcpToken, err := secretFrom(cfg.Server.MCPToken, cfg.Server.MCPTokenFile)
+	if err != nil {
+		return fmt.Errorf("couldn't read MCP token: %w", err)
+	}
+
 	cfg.GitHub.Token = token
 	cfg.Server.WebhookSecret = secret
+	cfg.Server.MCPToken = mcpToken
 
 	return nil
 }

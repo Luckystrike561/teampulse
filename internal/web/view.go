@@ -20,6 +20,15 @@ const (
 	// stackedAvatars is how many contributors a repository card shows
 	// before summing up the rest.
 	stackedAvatars = 8
+	// shownReviewPairs is how many reviewer and author pairs the
+	// contributors page lists.
+	shownReviewPairs = 12
+	// minApprovalsForNote keeps the silent approval note from firing on a
+	// sample too small to mean anything.
+	minApprovalsForNote = 3
+	// offHoursWarnPercent is the share of weekend or late activity worth a
+	// private conversation.
+	offHoursWarnPercent = 30
 )
 
 type syncView struct {
@@ -100,11 +109,14 @@ type todayView struct {
 }
 
 type contributorsView struct {
-	Now     time.Time
-	Filter  filter
-	Stats   []insight.PersonStats
-	Medians insight.Medians
-	Sort    insight.Column
+	Now    time.Time
+	Filter filter
+	Stats  []insight.PersonStats
+	// Previous holds each person's stats over the window before this one.
+	Previous    map[string]insight.PersonStats
+	ReviewPairs []insight.ReviewPair
+	Medians     insight.Medians
+	Sort        insight.Column
 }
 
 type reposView struct {
@@ -114,13 +126,18 @@ type reposView struct {
 }
 
 type personView struct {
-	Now           time.Time
-	Filter        filter
-	Authored      []authoredRow
-	AwaitingThem  []insight.StuckPullRequest
-	Stats         insight.PersonStats
-	Medians       insight.Medians
-	QuietWorkDays int
+	Now             time.Time
+	Filter          filter
+	TimeZone        string
+	Authored        []insight.AuthoredPullRequest
+	AwaitingThem    []insight.StuckPullRequest
+	ReviewedBy      []insight.ReviewCount
+	ReviewsFor      []insight.ReviewCount
+	Stats           insight.PersonStats
+	Previous        insight.PersonStats
+	Medians         insight.Medians
+	QuietWorkDays   int
+	OffHoursPercent int
 }
 
 func todayURL(f filter) string {
@@ -294,6 +311,10 @@ func columnLabel(c insight.Column) string {
 		return "Active days"
 	case insight.ColumnLastActivity:
 		return "Last activity"
+	case insight.ColumnAuthorResponse:
+		return "Author response"
+	case insight.ColumnMergedWithoutChanges:
+		return "No rework"
 	case insight.ColumnUnspecified:
 		return ""
 	default:
@@ -327,6 +348,10 @@ func cellOf(s insight.PersonStats, c insight.Column, now time.Time) string {
 		return formatMedian(s.MedianReviewResponse)
 	case insight.ColumnLastActivity:
 		return formatAgo(now, s.LastActivity)
+	case insight.ColumnAuthorResponse:
+		return formatMedian(s.MedianAuthorResponse)
+	case insight.ColumnMergedWithoutChanges:
+		return percentOfMerged(s)
 	default:
 		return ""
 	}
@@ -420,6 +445,23 @@ func durationNote(person, median insight.Median) note {
 	}
 }
 
+// waitNote compares how long others leave a person's pull requests
+// waiting, which says more about the team than about them.
+func waitNote(person, median insight.Median) note {
+	comparison := durationNote(person, median)
+
+	switch comparison.Tone {
+	case toneBad:
+		return note{Text: "their PRs wait longer than most, nudge reviewers", Tone: toneWarn}
+	case toneGood:
+		return note{Text: "their PRs get reviewed sooner than most", Tone: toneGood}
+	case toneNeutral, toneWarn:
+		return comparison
+	default:
+		return comparison
+	}
+}
+
 func countNote(person, median int, more, fewer note) note {
 	switch {
 	case median == 0 && person == 0:
@@ -433,14 +475,22 @@ func countNote(person, median int, more, fewer note) note {
 	}
 }
 
-func habitsOf(v personView) []comparison {
-	s, m := v.Stats, v.Medians
+// habitGroup is a titled set of rows of the habits table.
+type habitGroup struct {
+	Title string
+	Rows  []comparison
+}
 
-	size := "–"
-	if s.Opened > 0 {
-		size = strconv.Itoa(s.MedianSize) + " lines"
+func habitGroupsOf(v personView) []habitGroup {
+	return []habitGroup{
+		{Title: "Delivery speed", Rows: speedHabits(v.Stats, v.Medians)},
+		{Title: "Quality", Rows: qualityHabits(v.Stats, v.Medians)},
+		{Title: "Reviews", Rows: reviewHabits(v.Stats, v.Medians)},
+		{Title: "Workload", Rows: workloadHabits(v)},
 	}
+}
 
+func speedHabits(s insight.PersonStats, m insight.Medians) []comparison {
 	return []comparison{
 		{
 			Label:  "Cycle time (open → merge)",
@@ -449,11 +499,34 @@ func habitsOf(v personView) []comparison {
 			Note:   durationNote(s.MedianCycle, m.Cycle),
 		},
 		{
-			Label:  "Review response (request → review)",
-			Person: formatMedian(s.MedianReviewResponse),
-			Median: formatMedian(m.ReviewResponse),
-			Note:   durationNote(s.MedianReviewResponse, m.ReviewResponse),
+			Label:  "Slowest 10% of merges",
+			Person: formatMedian(s.P90Cycle),
+			Median: formatMedian(m.P90Cycle),
+			Note:   durationNote(s.P90Cycle, m.P90Cycle),
 		},
+		{
+			Label:  "Wait for a first review on their PRs",
+			Person: formatMedian(s.MedianFirstReviewWait),
+			Median: formatMedian(m.FirstReviewWait),
+			Note:   waitNote(s.MedianFirstReviewWait, m.FirstReviewWait),
+		},
+		{
+			Label:  "Author response (changes requested → answer)",
+			Person: formatMedian(s.MedianAuthorResponse),
+			Median: formatMedian(m.AuthorResponse),
+			Note:   durationNote(s.MedianAuthorResponse, m.AuthorResponse),
+		},
+	}
+}
+
+func qualityHabits(s insight.PersonStats, m insight.Medians) []comparison {
+	size, large := "–", "–"
+	if s.Opened > 0 {
+		size = strconv.Itoa(s.MedianSize) + " lines"
+		large = strconv.Itoa(s.LargePercent) + "%"
+	}
+
+	return []comparison{
 		{
 			Label:  "PR size",
 			Person: size,
@@ -463,10 +536,37 @@ func habitsOf(v personView) []comparison {
 				note{Text: "smaller PRs than the median", Tone: toneGood}),
 		},
 		{
+			Label:  "Large PRs (over " + strconv.Itoa(insight.LargePullRequestLines) + " lines)",
+			Person: large,
+			Median: strconv.Itoa(m.LargePercent) + "%",
+			Note: countNote(s.LargePercent, m.LargePercent,
+				note{Text: "more large PRs than the median", Tone: toneWarn},
+				note{Text: "fewer large PRs than the median", Tone: toneGood}),
+		},
+		{
+			Label:  "Merged without change requests",
+			Person: percentOfMerged(s),
+			Median: strconv.Itoa(m.MergedWithoutChangesPercent) + "%",
+			Note: countNote(s.MergedWithoutChangesPercent, m.MergedWithoutChangesPercent,
+				note{Text: "less rework than the median", Tone: toneGood},
+				note{Text: "more rework than the median", Tone: toneWarn}),
+		},
+		{
 			Label:  "Opened as draft",
 			Person: strconv.Itoa(s.DraftPercent) + "%",
 			Median: strconv.Itoa(m.DraftPercent) + "%",
 		},
+		{
+			Label:  "Closed without merge",
+			Person: strconv.Itoa(s.Abandoned),
+			Median: "–",
+			Note:   noteIf(s.Abandoned > 0, note{Text: "ask what stopped them", Tone: toneWarn}),
+		},
+	}
+}
+
+func reviewHabits(s insight.PersonStats, m insight.Medians) []comparison {
+	return []comparison{
 		{
 			Label:  "Reviews given",
 			Person: strconv.Itoa(s.Reviews),
@@ -476,6 +576,46 @@ func habitsOf(v personView) []comparison {
 				note{Text: "reviews less than the median", Tone: toneBad}),
 		},
 		{
+			Label:  "Reviews received on their PRs",
+			Person: strconv.Itoa(s.ReviewsReceived),
+			Median: strconv.Itoa(m.ReviewsReceived),
+			Note: countNote(s.ReviewsReceived, m.ReviewsReceived,
+				note{Text: "gets more reviews than the median"},
+				note{Text: "gets fewer reviews than the median", Tone: toneWarn}),
+		},
+		{
+			Label:  "Review response (request → review)",
+			Person: formatMedian(s.MedianReviewResponse),
+			Median: formatMedian(m.ReviewResponse),
+			Note:   durationNote(s.MedianReviewResponse, m.ReviewResponse),
+		},
+		{
+			Label:  "Approvals without any comment",
+			Person: strconv.Itoa(s.SilentApprovals) + " of " + strconv.Itoa(s.Approvals),
+			Median: "–",
+			Note: noteIf(s.Approvals >= minApprovalsForNote && s.SilentApprovals*2 > s.Approvals,
+				note{Text: "most approvals leave no comment", Tone: toneWarn}),
+		},
+		{
+			Label:  "Changes requested on others' PRs",
+			Person: strconv.Itoa(s.ChangesRequested),
+			Median: "–",
+		},
+		{
+			Label:  "Review requests waiting on them",
+			Person: formatDuration(s.PendingReviewWait),
+			Median: "–",
+			Note: noteIf(s.PendingReviews > 0,
+				note{Text: "summed over " + countNoun(s.PendingReviews, "open PR", "open PRs"), Tone: toneWarn}),
+		},
+	}
+}
+
+func workloadHabits(v personView) []comparison {
+	s, m := v.Stats, v.Medians
+
+	return []comparison{
+		{
 			Label:  "Active days",
 			Person: strconv.Itoa(s.ActiveDays),
 			Median: strconv.Itoa(m.ActiveDays),
@@ -483,7 +623,87 @@ func habitsOf(v personView) []comparison {
 				note{Text: "more active days than the median", Tone: toneGood},
 				note{Text: "fewer active days than the median", Tone: toneBad}),
 		},
+		{
+			Label:  "Repositories touched",
+			Person: strconv.Itoa(s.Repos),
+			Median: "–",
+		},
+		{
+			Label:  "Weekend or outside 8:00 to 20:00 (" + v.TimeZone + ")",
+			Person: strconv.Itoa(v.OffHoursPercent) + "%",
+			Median: "–",
+			Note: noteIf(v.OffHoursPercent >= offHoursWarnPercent,
+				note{Text: "a lot of off-hours work, check in privately", Tone: toneWarn}),
+		},
 	}
+}
+
+func noteIf(isShown bool, shown note) note {
+	if isShown {
+		return shown
+	}
+
+	return note{}
+}
+
+func percentOfMerged(s insight.PersonStats) string {
+	if s.Merged == 0 {
+		return "–"
+	}
+
+	return strconv.Itoa(s.MergedWithoutChangesPercent) + "%"
+}
+
+// deltaNote is the change from previous to current, good when it grew.
+func deltaNote(current, previous int) note {
+	switch {
+	case current > previous:
+		return note{Text: "+" + strconv.Itoa(current-previous), Tone: toneGood}
+	case current < previous:
+		return note{Text: "−" + strconv.Itoa(previous-current), Tone: toneBad}
+	default:
+		return note{}
+	}
+}
+
+// columnDelta is the change of a count column since the previous window,
+// empty for columns that do not count things.
+func columnDelta(current, previous insight.PersonStats, column insight.Column) note {
+	count, ok := countOf(current, column)
+	if !ok {
+		return note{}
+	}
+
+	before, _ := countOf(previous, column)
+
+	return deltaNote(count, before)
+}
+
+func trendHint(current, previous int) string {
+	delta := deltaNote(current, previous)
+	if delta.Text == "" {
+		return "same as the window before"
+	}
+
+	return delta.Text + " vs the window before"
+}
+
+func pendingWaitSentence(s insight.PersonStats) string {
+	if s.PendingReviewWait <= 0 {
+		return ""
+	}
+
+	return formatDuration(s.PendingReviewWait) + " of waiting in total."
+}
+
+func topReviewPairs(pairs []insight.ReviewPair) []insight.ReviewPair {
+	return pairs[:min(len(pairs), shownReviewPairs)]
+}
+
+// busFactorTone flags a repository one person carries, unless they are
+// its only contributor anyway.
+func busFactorTone(repo insight.RepoStats) tone {
+	return toneIf(repo.BusFactor == 1 && len(repo.Contributors) > 1, toneBad)
 }
 
 const badgeClass = "badge"

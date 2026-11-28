@@ -40,6 +40,7 @@ func TestListRepoStats(t *testing.T) {
 			MedianCycle:  Median{Value: 10 * time.Hour, IsKnown: true},
 			Contributors: []Contribution{{Login: "ann", Actions: 3}, {Login: "bob", Actions: 2}},
 			Merged:       1,
+			BusFactor:    1,
 		},
 		{
 			Repo:         "acme/web",
@@ -47,6 +48,7 @@ func TestListRepoStats(t *testing.T) {
 			Contributors: []Contribution{{Login: "cy", Actions: 1}},
 			Open:         1,
 			Stuck:        1,
+			BusFactor:    1,
 		},
 	}, got)
 }

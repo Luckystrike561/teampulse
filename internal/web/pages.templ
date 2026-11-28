@@ -289,6 +289,9 @@ templ contributorsPage(meta pageMeta, view contributorsView) {
 											} else {
 												{ cellOf(person, column, view.Now) }
 											}
+											if delta := columnDelta(person, view.Previous[person.Login], column); delta.Text != "" {
+												<span class={ "delta", string(delta.Tone) } title="change vs the window before">{ delta.Text }</span>
+											}
 										</td>
 									}
 									<td class="num">{ strconv.Itoa(person.OpenPRs) }</td>
@@ -301,13 +304,51 @@ templ contributorsPage(meta pageMeta, view contributorsView) {
 				<footer class="card-foot">
 					<span class="foot-label">Medians</span>
 					<span class="chip">cycle time { formatMedian(view.Medians.Cycle) }</span>
+					<span class="chip">author response { formatMedian(view.Medians.AuthorResponse) }</span>
 					<span class="chip">review response { formatMedian(view.Medians.ReviewResponse) }</span>
 					<span class="chip">PR size { strconv.Itoa(view.Medians.Size) } lines</span>
+					<span class="chip">{ strconv.Itoa(view.Medians.MergedWithoutChangesPercent) }% no rework</span>
 					<span class="chip">{ strconv.Itoa(view.Medians.Reviews) } reviews</span>
 					<span class="chip">{ strconv.Itoa(view.Medians.ActiveDays) } active days</span>
 				</footer>
 			}
 		</section>
+		<section class="card">
+			@cardHead("Who reviews whom", "Reviews on someone else's pull request, "+windowSentence(view.Filter.WindowDays)+". When few names appear, knowledge sits with few people.")
+			if len(view.ReviewPairs) == 0 {
+				@empty("No reviews in this window.")
+			} else {
+				<ul class="rows">
+					for _, pair := range topReviewPairs(view.ReviewPairs) {
+						<li class="row">
+							<div class="row-main pair">
+								@personLink(pair.Reviewer, view.Filter)
+								<span class="muted">reviewed</span>
+								@personLink(pair.Author, view.Filter)
+							</div>
+							<div class="row-side"><span class="badge">{ countNoun(pair.Reviews, "review", "reviews") }</span></div>
+						</li>
+					}
+				</ul>
+			}
+		</section>
+	}
+}
+
+templ reviewCounts(counts []insight.ReviewCount, f filter, emptyMessage string) {
+	if len(counts) == 0 {
+		@empty(emptyMessage)
+	} else {
+		<ul class="rows">
+			for _, count := range counts {
+				<li class="row">
+					<div class="row-main">
+						@personLink(count.Login, f)
+					</div>
+					<div class="row-side"><span class="badge">{ countNoun(count.Reviews, "review", "reviews") }</span></div>
+				</li>
+			}
+		</ul>
 	}
 }
 
@@ -336,7 +377,10 @@ templ repoCard(repo insight.RepoStats, view reposView) {
 			<a class="repo-name" href={ templ.SafeURL(contributorsURL(filter{Repo: repo.Repo, WindowDays: view.Filter.WindowDays}, insight.ColumnUnspecified)) }>
 				<span class="repo-owner">{ repoOwnerOf(repo.Repo) }</span><span>{ repoNameOf(repo.Repo) }</span>
 			</a>
-			<a class="external" href={ githubURL(repo.Repo + "/pulls") } target="_blank" rel="noopener" title="Open pull requests on GitHub">↗</a>
+			<span class="repo-head-end">
+				<span class={ "badge", string(busFactorTone(repo)) } title="fewest people doing half of the work">bus factor { strconv.Itoa(repo.BusFactor) }</span>
+				<a class="external" href={ githubURL(repo.Repo + "/pulls") } target="_blank" rel="noopener" title="Open pull requests on GitHub">↗</a>
+			</span>
 		</div>
 		<dl class="repo-stats">
 			<div><dt>Open</dt><dd>{ strconv.Itoa(repo.Open) }</dd></div>
@@ -385,12 +429,12 @@ templ personPage(meta pageMeta, view personView) {
 			</div>
 		</section>
 		<div class="stats">
-			@stat("Opened", strconv.Itoa(view.Stats.Opened), "pull requests", toneNeutral)
-			@stat("Merged", strconv.Itoa(view.Stats.Merged), "pull requests", toneGood)
-			@stat("Reviews", strconv.Itoa(view.Stats.Reviews), "on others' PRs", toneNeutral)
-			@stat("Review comments", strconv.Itoa(view.Stats.ReviewComments), "", toneNeutral)
-			@stat("Commits", strconv.Itoa(view.Stats.Commits), "on pull requests", toneNeutral)
-			@stat("Active days", strconv.Itoa(view.Stats.ActiveDays), windowSentence(view.Filter.WindowDays), toneNeutral)
+			@stat("Opened", strconv.Itoa(view.Stats.Opened), trendHint(view.Stats.Opened, view.Previous.Opened), toneNeutral)
+			@stat("Merged", strconv.Itoa(view.Stats.Merged), trendHint(view.Stats.Merged, view.Previous.Merged), toneGood)
+			@stat("Reviews", strconv.Itoa(view.Stats.Reviews), trendHint(view.Stats.Reviews, view.Previous.Reviews), toneNeutral)
+			@stat("Review comments", strconv.Itoa(view.Stats.ReviewComments), trendHint(view.Stats.ReviewComments, view.Previous.ReviewComments), toneNeutral)
+			@stat("Commits", strconv.Itoa(view.Stats.Commits), trendHint(view.Stats.Commits, view.Previous.Commits), toneNeutral)
+			@stat("Active days", strconv.Itoa(view.Stats.ActiveDays), trendHint(view.Stats.ActiveDays, view.Previous.ActiveDays), toneNeutral)
 		</div>
 		<div class="columns">
 			<section class="card flush">
@@ -398,23 +442,26 @@ templ personPage(meta pageMeta, view personView) {
 				<table class="table">
 					<thead><tr><th></th><th class="num">{ view.Stats.Login }</th><th class="num">Median</th><th></th></tr></thead>
 					<tbody>
-						for _, row := range habitsOf(view) {
-							<tr>
-								<td>{ row.Label }</td>
-								<td class="num strong">{ row.Person }</td>
-								<td class="num muted">{ row.Median }</td>
-								<td>
-									if row.Note.Text != "" {
-										<span class={ "note", string(row.Note.Tone) }>{ row.Note.Text }</span>
-									}
-								</td>
-							</tr>
+						for _, group := range habitGroupsOf(view) {
+							<tr class="habit-group"><th colspan="4">{ group.Title }</th></tr>
+							for _, row := range group.Rows {
+								<tr>
+									<td>{ row.Label }</td>
+									<td class="num strong">{ row.Person }</td>
+									<td class="num muted">{ row.Median }</td>
+									<td>
+										if row.Note.Text != "" {
+											<span class={ "note", string(row.Note.Tone) }>{ row.Note.Text }</span>
+										}
+									</td>
+								</tr>
+							}
 						}
 					</tbody>
 				</table>
 			</section>
 			<section class="card">
-				@cardHead("Waiting on their review", "")
+				@cardHead("Waiting on their review", pendingWaitSentence(view.Stats))
 				if len(view.AwaitingThem) == 0 {
 					@empty("No pending review requests.")
 				} else {
@@ -434,6 +481,16 @@ templ personPage(meta pageMeta, view personView) {
 						}
 					</ul>
 				}
+			</section>
+		</div>
+		<div class="columns">
+			<section class="card">
+				@cardHead("Reviewed by", "Who reviewed their pull requests, "+windowSentence(view.Filter.WindowDays)+".")
+				@reviewCounts(view.ReviewedBy, view.Filter, "Nobody reviewed their pull requests in this window.")
+			</section>
+			<section class="card">
+				@cardHead("Reviews for", "Whose pull requests they reviewed, "+windowSentence(view.Filter.WindowDays)+".")
+				@reviewCounts(view.ReviewsFor, view.Filter, "They reviewed nobody's pull requests in this window.")
 			</section>
 		</div>
 		<section class="card flush">
