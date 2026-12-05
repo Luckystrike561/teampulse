@@ -132,7 +132,9 @@ func inRepo(prs []*model.PullRequest, repo string) []*model.PullRequest {
 func (s *Server) syncView() syncView {
 	status := s.syncer.Status()
 
-	view := syncView{IsRunning: status.IsRunning, FinishedAt: status.FinishedAt, Synced: status.Synced}
+	view := syncView{
+		IsRunning: status.IsRunning, FinishedAt: status.FinishedAt, PausedUntil: status.PausedUntil, Synced: status.Synced,
+	}
 	if status.Err != nil {
 		view.Error = status.Err.Error()
 	}
@@ -175,16 +177,27 @@ func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stats := insight.ListPersonStats(p.PullRequests, s.settings.Members, p.Since, p.Now)
+	bucketDays := insight.BucketDaysFor(f.WindowDays)
 	s.render(w, r, todayPage(s.meta("Today", navToday, r, p), todayView{
 		Now:              p.Now,
 		Filter:           f,
 		Overview:         insight.OverviewOf(p.PullRequests, stats, p.Since, p.Now),
+		Previous:         insight.OverviewOf(p.Previous, nil, insight.PreviousSince(p.Since, p.Now), p.Since),
+		Throughput:       insight.ListBuckets(p.PullRequests, "", s.timeline(p, bucketDays)),
+		CycleTrend:       insight.ListBuckets(p.PullRequests, "", s.timeline(p, cycleTrendBucketDays)),
+		Blockers:         insight.ListBlockerCounts(p.PullRequests),
+		OpenAges:         insight.ListOpenAges(p.PullRequests, p.Now),
 		QuietWorkingDays: s.settings.QuietWorkingDays,
 		StuckAfter:       s.settings.StuckAfter,
 		CheckIns:         insight.ListCheckIns(stats, p.PullRequests, p.Since, p.Now, s.settings.QuietWorkingDays),
 		Stuck:            insight.ListStuck(p.PullRequests, p.Now, s.settings.StuckAfter),
 		RepoCount:        len(p.Repos),
+		BucketDays:       bucketDays,
 	}))
+}
+
+func (s *Server) timeline(p page, bucketDays int) insight.Timeline {
+	return insight.Timeline{Since: p.Since, Now: p.Now, Location: s.settings.Location, Days: bucketDays}
 }
 
 func (s *Server) handleContributors(w http.ResponseWriter, r *http.Request) {
@@ -209,10 +222,12 @@ func (s *Server) handleContributors(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, contributorsPage(meta, contributorsView{
 		Now:         p.Now,
 		Filter:      p.Filter,
+		TimeZone:    s.settings.Location.String(),
 		Stats:       stats,
 		Previous:    insight.PreviousStatsByLogin(p.Previous, stats, p.Since, p.Now),
 		Medians:     insight.MediansOf(stats),
 		ReviewPairs: insight.ListReviewPairs(p.PullRequests, p.Since, p.Now),
+		Heatmap:     insight.HeatmapOf(p.PullRequests, "", p.Since, p.Now, s.settings.Location),
 		Sort:        column,
 	}))
 }
@@ -226,10 +241,13 @@ func (s *Server) handleRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	bucketDays := insight.BucketDaysFor(f.WindowDays)
 	s.render(w, r, reposPage(s.meta("Repositories", navRepos, r, p), reposView{
-		Now:    p.Now,
-		Filter: f,
-		Repos:  insight.ListRepoStats(p.PullRequests, p.Since, p.Now, s.settings.StuckAfter),
+		Now:        p.Now,
+		Filter:     f,
+		Repos:      insight.ListRepoStats(p.PullRequests, p.Since, p.Now, s.settings.StuckAfter),
+		Activity:   insight.ListBucketsByRepo(p.PullRequests, s.timeline(p, bucketDays)),
+		BucketDays: bucketDays,
 	}))
 }
 
@@ -244,6 +262,7 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 	everyone := insight.ListPersonStats(p.PullRequests, s.settings.Members, p.Since, p.Now)
 	person := insight.ListPersonStats(p.PullRequests, []string{login}, p.Since, p.Now)[0]
 	pairs := insight.ListReviewPairs(p.PullRequests, p.Since, p.Now)
+	bucketDays := insight.BucketDaysFor(p.Filter.WindowDays)
 	s.render(w, r, personPage(s.meta(login, navContributors, r, p), personView{
 		Now:             p.Now,
 		Filter:          p.Filter,
@@ -254,9 +273,12 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 		AwaitingThem:    insight.ListAwaitingReview(p.PullRequests, login, p.Now),
 		ReviewedBy:      insight.ListReviewersOf(pairs, login),
 		ReviewsFor:      insight.ListAuthorsReviewedBy(pairs, login),
+		Activity:        insight.ListBuckets(p.PullRequests, login, s.timeline(p, bucketDays)),
+		Heatmap:         insight.HeatmapOf(p.PullRequests, login, p.Since, p.Now, s.settings.Location),
 		QuietWorkDays:   insight.WorkingDaysBetween(person.LastActivity, p.Now),
 		OffHoursPercent: insight.OffHoursPercent(p.PullRequests, login, p.Since, p.Now, s.settings.Location),
 		TimeZone:        s.settings.Location.String(),
+		BucketDays:      bucketDays,
 	}))
 }
 

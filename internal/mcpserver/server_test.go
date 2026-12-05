@@ -110,6 +110,8 @@ func TestServer_tools(t *testing.T) {
 		wantError bool
 	}{
 		{name: "Success overview", tool: "get_overview"},
+		{name: "Success activity of one person", tool: "get_activity",
+			arguments: map[string]any{"login": "bob", "window_days": 7}},
 		{name: "Success check-ins narrowed to a repository", tool: "list_check_ins",
 			arguments: map[string]any{"repo": "acme/web", "window_days": 7}},
 		{name: "Success stuck pull requests", tool: "list_stuck_pull_requests"},
@@ -157,6 +159,30 @@ func TestServer_listStuckPullRequests(t *testing.T) {
 	assert.Equal(t, "waiting for review", output.PullRequests[0].Blocker.Reason)
 	assert.Equal(t, []string{"bob"}, output.PullRequests[0].Blocker.WaitingOn)
 	assert.InDelta(t, 71.0, output.PullRequests[0].Blocker.AgeHours, 0.001)
+}
+
+func TestServer_getActivity(t *testing.T) {
+	t.Parallel()
+
+	session := connect(t, &idleSyncer{})
+
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+		Name: "get_activity", Arguments: map[string]any{"window_days": 90},
+	})
+
+	require.NoError(t, err)
+	output := structured[activityOutput](t, result)
+	assert.Equal(t, 7, output.BucketDays)
+	require.Len(t, output.Buckets, 13)
+
+	merged := 0
+	for _, bucket := range output.Buckets {
+		merged += bucket.Merged
+	}
+
+	assert.Equal(t, 2, merged)
+	require.Len(t, output.ByWeekdayHour, 7)
+	assert.Len(t, output.ByWeekdayHour[0], 24)
 }
 
 func TestServer_getPerson(t *testing.T) {

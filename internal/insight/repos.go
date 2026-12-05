@@ -159,30 +159,54 @@ func rankContributions(actions map[string]int) []Contribution {
 // Overview counts what is in flight across prs now and what landed over
 // [since, now].
 type Overview struct {
-	Open           int
-	AwaitingReview int
-	Merged         int
-	Contributors   int
+	// MedianCycle runs from creation to merge, and MedianFirstReviewWait
+	// from asking for review to the first review, over the pull requests
+	// merged in the window.
+	MedianCycle           Median
+	MedianFirstReviewWait Median
+	Open                  int
+	AwaitingReview        int
+	Merged                int
+	// Closed counts pull requests closed without merge in the window.
+	Closed int
+	// Reviews counts reviews on someone else's pull request in the window,
+	// bots left out.
+	Reviews      int
+	Contributors int
 }
 
 // OverviewOf summarizes prs, counting as contributors the people in stats
 // with at least one active day.
 func OverviewOf(prs []*model.PullRequest, stats []PersonStats, since, now time.Time) Overview {
-	var overview Overview
+	var (
+		overview         Overview
+		cycles           []time.Duration
+		firstReviewWaits []time.Duration
+	)
 
 	for _, pr := range prs {
-		if pr.IsOpen() {
-			overview.Open++
-
-			if BlockerOf(pr).Kind == BlockerKindAwaitingReview {
-				overview.AwaitingReview++
-			}
-		}
+		countInFlight(&overview, pr)
 
 		if !pr.MergedAt.IsZero() && isWithin(pr.MergedAt, since, now) {
 			overview.Merged++
+
+			phases := PhasesOf(pr, now)
+			cycles = append(cycles, phases.Cycle)
+
+			if phases.HasFirstReview {
+				firstReviewWaits = append(firstReviewWaits, phases.FirstReviewWait)
+			}
 		}
+
+		if pr.State == model.PullRequestStateClosed && isWithin(pr.ClosedAt, since, now) {
+			overview.Closed++
+		}
+
+		overview.Reviews += countReviewsWithin(pr, since, now)
 	}
+
+	overview.MedianCycle = medianOf(cycles)
+	overview.MedianFirstReviewWait = medianOf(firstReviewWaits)
 
 	for _, person := range stats {
 		if person.ActiveDays > 0 {
@@ -191,4 +215,28 @@ func OverviewOf(prs []*model.PullRequest, stats []PersonStats, since, now time.T
 	}
 
 	return overview
+}
+
+func countInFlight(overview *Overview, pr *model.PullRequest) {
+	if !pr.IsOpen() {
+		return
+	}
+
+	overview.Open++
+
+	if BlockerOf(pr).Kind == BlockerKindAwaitingReview {
+		overview.AwaitingReview++
+	}
+}
+
+func countReviewsWithin(pr *model.PullRequest, since, now time.Time) int {
+	reviews := 0
+
+	for _, event := range pr.Events {
+		if isReviewBy(event, pr.Author) && isTracked(event.Actor, "") && isWithin(event.At, since, now) {
+			reviews++
+		}
+	}
+
+	return reviews
 }

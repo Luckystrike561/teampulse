@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Luckystrike561/teampulse/internal/model"
@@ -22,6 +23,14 @@ const DefaultEndpoint = "https://api.github.com/graphql"
 // searchPageSize stays at 25 because each pull request brings up to 100
 // timeline items, and GitHub rejects queries whose node estimate tops 500,000.
 const searchPageSize = 25
+
+// countPullRequestsQuery costs one point, against about one per pull
+// request asked for by a search page, since GitHub prices a query by its
+// page sizes before running it. Counting first keeps an empty search cheap.
+const countPullRequestsQuery = `
+query CountPullRequests($query: String!) {
+  search(query: $query, type: ISSUE, first: 1) { issueCount }
+}`
 
 // maxErrorBodyBytes bounds how much of a failed reply ends up in an error.
 const maxErrorBodyBytes = 2048
@@ -35,6 +44,12 @@ type Client struct {
 	httpClient *http.Client
 	endpoint   string
 	token      string
+	// rateLimit and blockedUntil are guarded by mu, since a sync and a
+	// webhook refresh can query at the same time.
+	rateLimit      RateLimit
+	blockedUntil   time.Time
+	reservePercent int
+	mu             sync.Mutex
 }
 
 // Option configures a Client.
@@ -77,6 +92,13 @@ func (c *Client) ListPullRequests(ctx context.Context, scope string, from, to ti
 		cursor *string
 	)
 
+	count, err := c.countPullRequests(ctx, query)
+	if err != nil || count == 0 {
+		return nil, err
+	}
+
+	pageSize := min(count, searchPageSize)
+
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -84,7 +106,7 @@ func (c *Client) ListPullRequests(ctx context.Context, scope string, from, to ti
 
 		var reply searchReply
 
-		vars := map[string]any{"query": query, "first": searchPageSize, "after": cursor}
+		vars := map[string]any{"query": query, "first": pageSize, "after": cursor}
 		if err := c.do(ctx, searchPullRequestsQuery, vars, &reply); err != nil {
 			return nil, err
 		}
@@ -122,6 +144,20 @@ func (c *Client) GetPullRequest(ctx context.Context, repo string, number int) (*
 	return reply.Repository.PullRequest.toModel(), nil
 }
 
+func (c *Client) countPullRequests(ctx context.Context, query string) (int, error) {
+	var reply struct {
+		Search struct {
+			IssueCount int `json:"issueCount"`
+		} `json:"search"`
+	}
+
+	if err := c.do(ctx, countPullRequestsQuery, map[string]any{"query": query}, &reply); err != nil {
+		return 0, err
+	}
+
+	return reply.Search.IssueCount, nil
+}
+
 type graphqlRequest struct {
 	Variables map[string]any `json:"variables"`
 	Query     string         `json:"query"`
@@ -138,6 +174,10 @@ type graphqlReply struct {
 }
 
 func (c *Client) do(ctx context.Context, query string, vars map[string]any, into any) error {
+	if err := c.holdBack(); err != nil {
+		return err
+	}
+
 	body, err := json.Marshal(graphqlRequest{Query: query, Variables: vars})
 	if err != nil {
 		return fmt.Errorf("couldn't encode query: %w", err)
@@ -157,7 +197,14 @@ func (c *Client) do(ctx context.Context, query string, vars map[string]any, into
 	}
 	defer resp.Body.Close() //nolint:errcheck // a close error after the body was read changes nothing
 
-	return decodeReply(resp, into)
+	c.recordRateLimit(resp.Header)
+
+	err = decodeReply(resp, into)
+	if errors.Is(err, ErrRateLimited) {
+		return c.blockUntilRetry(resp.Header)
+	}
+
+	return err
 }
 
 func decodeReply(resp *http.Response, into any) error {
@@ -177,7 +224,7 @@ func decodeReply(resp *http.Response, into any) error {
 	}
 
 	if len(reply.Errors) > 0 {
-		if reply.Errors[0].Type == "RATE_LIMITED" {
+		if reply.Errors[0].Type == "RATE_LIMIT" || reply.Errors[0].Type == "RATE_LIMITED" {
 			return ErrRateLimited
 		}
 

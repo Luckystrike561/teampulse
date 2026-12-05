@@ -77,6 +77,8 @@ templ syncStatus(sync syncView) {
 		} else {
 			if sync.Error != "" {
 				<span class="sync-state failed" title={ sync.Error }><span class="dot"></span>Sync failed</span>
+			} else if !sync.PausedUntil.IsZero() {
+				<span class="sync-state paused" title="GitHub's rate limit is spent, or down to the reserve left to your other tools. The sync resumes where it stopped."><span class="dot"></span>Paused until { sync.PausedUntil.Format("15:04") }</span>
 			} else if !sync.FinishedAt.IsZero() {
 				<span class="sync-state" title={ sync.FinishedAt.Format("2006-01-02 15:04:05") }><span class="dot"></span>Synced { sync.FinishedAt.Format("15:04") }</span>
 			}
@@ -160,6 +162,133 @@ templ empty(message string) {
 	</div>
 }
 
+templ infoTip(text, hint string) {
+	<span class="info" tabindex="0" aria-label={ text }>
+		<span aria-hidden="true">i</span>
+		<span class="info-tip" role="tooltip">
+			{ text }
+			if hint != "" {
+				<span class="info-hint">{ hint }</span>
+			}
+		</span>
+	</span>
+}
+
+templ chartEmpty(message string) {
+	<p class="chart-empty">{ message }</p>
+}
+
+templ chartLegend(series []chartSeries) {
+	<div class="legend">
+		for _, s := range series {
+			<span><i class={ s.Class }></i>{ s.Label }</span>
+		}
+	</div>
+}
+
+templ chartAxesView(axes chartAxes) {
+	for _, tick := range axes.Ticks {
+		<line class="chart-grid" x1={ px(chartPadLeft) } x2={ px(chartWidth - chartPadRight) } y1={ tick.Y } y2={ tick.Y }></line>
+		<text class="chart-tick" x={ px(chartPadLeft - tickLabelGap) } y={ tick.Y } text-anchor="end" dominant-baseline="middle">{ tick.Label }</text>
+	}
+	for _, label := range axes.Labels {
+		<text class="chart-label" x={ label.X } y={ label.Y } text-anchor="middle">{ label.Text }</text>
+	}
+}
+
+templ columnChartView(chart columnChart, label, emptyMessage string) {
+	if chart.IsEmpty {
+		@chartEmpty(emptyMessage)
+	} else {
+		<svg class="chart" viewBox={ chartViewBox } role="img" aria-label={ label }>
+			@chartAxesView(chart.Axes)
+			for _, column := range chart.Columns {
+				<g class="chart-column">
+					<title>{ column.Title }</title>
+					<rect class="chart-hit" x={ column.X } y={ px(chartPadTop) } width={ column.Width } height={ px(chartPlotHeight) }></rect>
+					for _, bar := range column.Bars {
+						<rect class={ bar.Class } x={ bar.X } y={ bar.Y } width={ bar.Width } height={ bar.Height } rx="2"></rect>
+					}
+				</g>
+			}
+		</svg>
+	}
+}
+
+templ lineChartView(chart lineChart, label, emptyMessage string) {
+	if chart.IsEmpty {
+		@chartEmpty(emptyMessage)
+	} else {
+		<svg class="chart" viewBox={ chartViewBox } role="img" aria-label={ label }>
+			@chartAxesView(chart.Axes)
+			<path class="chart-line" d={ chart.Path }></path>
+			for _, point := range chart.Points {
+				<g class="chart-point">
+					<title>{ point.Title }</title>
+					<circle class="chart-hit" cx={ point.X } cy={ point.Y } r={ px(pointHitRadius) }></circle>
+					<circle class="chart-dot" cx={ point.X } cy={ point.Y } r={ px(pointRadius) }></circle>
+				</g>
+			}
+		</svg>
+	}
+}
+
+templ heatmapView(chart heatmapChart, label, emptyMessage string) {
+	if chart.IsEmpty {
+		@chartEmpty(emptyMessage)
+	} else {
+		<svg class="chart" viewBox={ chart.ViewBox } role="img" aria-label={ label }>
+			for _, day := range chart.Weekdays {
+				<text class="chart-tick" x={ day.X } y={ day.Y } dominant-baseline="middle">{ day.Text }</text>
+			}
+			for _, hour := range chart.Hours {
+				<text class="chart-label" x={ hour.X } y={ hour.Y } text-anchor="middle" dominant-baseline="middle">{ hour.Text }</text>
+			}
+			for _, cell := range chart.Cells {
+				<rect class={ "heat-cell", templ.KV("heat-empty", cell.IsEmpty) } x={ cell.X } y={ cell.Y } width={ px(heatCellSize) } height={ px(heatCellSize) } rx="3" fill-opacity={ cell.Opacity }>
+					<title>{ cell.Title }</title>
+				</rect>
+			}
+		</svg>
+	}
+}
+
+templ sparklineView(line sparkline) {
+	if !line.IsEmpty {
+		<svg class="sparkline" viewBox={ sparklineViewBox } preserveAspectRatio="none" role="img" aria-label={ line.Title }>
+			<title>{ line.Title }</title>
+			<path class="sparkline-area" d={ line.Area }></path>
+			<path class="sparkline-line" d={ line.Line } vector-effect="non-scaling-stroke"></path>
+		</svg>
+	}
+}
+
+templ meters(rows []meterRow, emptyMessage string) {
+	if len(rows) == 0 {
+		@empty(emptyMessage)
+	} else {
+		<ul class="meters">
+			for _, row := range rows {
+				<li class="meter">
+					<span class="meter-label">{ row.Label }</span>
+					<span class="meter-track"><span class={ "meter-fill", row.Class } style={ row.Width }></span></span>
+					<span class="meter-value">{ row.Value }</span>
+				</li>
+			}
+		</ul>
+	}
+}
+
+templ chartCardHead(title, description string, series []chartSeries) {
+	<header class="card-head split">
+		<div>
+			<h2>{ title }</h2>
+			<p>{ description }</p>
+		</div>
+		@chartLegend(series)
+	</header>
+}
+
 templ todayPage(meta pageMeta, view todayView) {
 	@layout(meta) {
 		@pageHead("Today", "What needs attention "+scopeSentence(view.Filter, "across "+countNoun(view.RepoCount, "repository", "repositories"))+".")
@@ -167,7 +296,10 @@ templ todayPage(meta pageMeta, view todayView) {
 			@stat("Open pull requests", strconv.Itoa(view.Overview.Open), "", toneNeutral)
 			@stat("Waiting for review", strconv.Itoa(view.Overview.AwaitingReview), "reviewers requested", toneIf(view.Overview.AwaitingReview > 0, toneWarn))
 			@stat("Stuck", strconv.Itoa(len(view.Stuck)), "same blocker for "+formatDuration(view.StuckAfter)+"+", toneIf(len(view.Stuck) > 0, toneBad))
-			@stat("Merged", strconv.Itoa(view.Overview.Merged), windowSentence(view.Filter.WindowDays), toneGood)
+			@stat("Merged", strconv.Itoa(view.Overview.Merged), windowTrendHint(view.Filter.WindowDays, view.Overview.Merged, view.Previous.Merged), toneGood)
+			@stat("Cycle time", formatMedian(view.Overview.MedianCycle), "median, opening to merge", toneNeutral)
+			@stat("First review", formatMedian(view.Overview.MedianFirstReviewWait), "median wait for a reviewer", toneNeutral)
+			@stat("Reviews", strconv.Itoa(view.Overview.Reviews), windowTrendHint(view.Filter.WindowDays, view.Overview.Reviews, view.Previous.Reviews), toneNeutral)
 			@stat("Active contributors", strconv.Itoa(view.Overview.Contributors), windowSentence(view.Filter.WindowDays), toneNeutral)
 		</div>
 		<div class="columns">
@@ -240,6 +372,26 @@ templ todayPage(meta pageMeta, view todayView) {
 				}
 			</section>
 		</div>
+		<div class="columns even">
+			<section class="card">
+				@chartCardHead("Throughput", "Pull requests opened and merged per "+bucketUnit(view.BucketDays)+", "+windowSentence(view.Filter.WindowDays)+". Hover a column for the numbers.", throughputSeries)
+				@columnChartView(throughputChart(view.Throughput, view.BucketDays), "Pull requests opened and merged per "+bucketUnit(view.BucketDays), "No pull request opened or merged in this window.")
+			</section>
+			<section class="card">
+				@cardHead("Cycle time", "Median time from opening to merge of the pull requests merged each week.")
+				@lineChartView(cycleTrendChart(view.CycleTrend), "Median cycle time per week", "No pull request merged in this window.")
+			</section>
+		</div>
+		<div class="columns even">
+			<section class="card">
+				@cardHead("Age of open pull requests", "How long ago each open pull request was opened, drafts included.")
+				@columnChartView(openAgeChart(view.OpenAges), "Open pull requests by age", "No open pull requests.")
+			</section>
+			<section class="card">
+				@cardHead("What open pull requests wait on", "Every open pull request by what it waits for, drafts included.")
+				@meters(blockerMeters(view.Blockers), "No open pull requests.")
+			</section>
+		</div>
 	}
 }
 
@@ -259,17 +411,30 @@ templ contributorsPage(meta pageMeta, view contributorsView) {
 								<th class="rank">#</th>
 								<th>Contributor</th>
 								for _, column := range insight.Columns {
-									<th class={ "num", templ.KV("sorted", column == view.Sort) } title={ columnHint(column) }>
-										<a href={ templ.SafeURL(contributorsURL(view.Filter, column)) }>
-											{ columnLabel(column) }
-											if column == view.Sort {
-												<span class="sort-arrow">{ sortArrow(column) }</span>
-											}
-										</a>
+									<th class={ "num", templ.KV("sorted", column == view.Sort) }>
+										<span class="th-inner">
+											<a href={ templ.SafeURL(contributorsURL(view.Filter, column)) }>
+												{ columnLabel(column) }
+												if column == view.Sort {
+													<span class="sort-arrow">{ sortArrow(column) }</span>
+												}
+											</a>
+											@infoTip(columnDescription(column), columnHint(column))
+										</span>
 									</th>
 								}
-								<th class="num">Open PRs</th>
-								<th class="num">Review requests</th>
+								<th class="num">
+									<span class="th-inner">
+										Open PRs
+										@infoTip(openPullRequestsDescription, "")
+									</span>
+								</th>
+								<th class="num">
+									<span class="th-inner">
+										Review requests
+										@infoTip(reviewRequestsDescription, "")
+									</span>
+								</th>
 							</tr>
 						</thead>
 						<tbody>
@@ -313,25 +478,31 @@ templ contributorsPage(meta pageMeta, view contributorsView) {
 				</footer>
 			}
 		</section>
-		<section class="card">
-			@cardHead("Who reviews whom", "Reviews on someone else's pull request, "+windowSentence(view.Filter.WindowDays)+". When few names appear, knowledge sits with few people.")
-			if len(view.ReviewPairs) == 0 {
-				@empty("No reviews in this window.")
-			} else {
-				<ul class="rows">
-					for _, pair := range topReviewPairs(view.ReviewPairs) {
-						<li class="row">
-							<div class="row-main pair">
-								@personLink(pair.Reviewer, view.Filter)
-								<span class="muted">reviewed</span>
-								@personLink(pair.Author, view.Filter)
-							</div>
-							<div class="row-side"><span class="badge">{ countNoun(pair.Reviews, "review", "reviews") }</span></div>
-						</li>
-					}
-				</ul>
-			}
-		</section>
+		<div class="columns even">
+			<section class="card">
+				@cardHead("Who reviews whom", "Reviews on someone else's pull request, "+windowSentence(view.Filter.WindowDays)+". When few names appear, knowledge sits with few people.")
+				if len(view.ReviewPairs) == 0 {
+					@empty("No reviews in this window.")
+				} else {
+					<ul class="rows">
+						for _, pair := range topReviewPairs(view.ReviewPairs) {
+							<li class="row">
+								<div class="row-main pair">
+									@personLink(pair.Reviewer, view.Filter)
+									<span class="muted">reviewed</span>
+									@personLink(pair.Author, view.Filter)
+								</div>
+								<div class="row-side"><span class="badge">{ countNoun(pair.Reviews, "review", "reviews") }</span></div>
+							</li>
+						}
+					</ul>
+				}
+			</section>
+			<section class="card">
+				@cardHead("When the team works", "Every action by weekday and hour in "+view.TimeZone+", "+windowSentence(view.Filter.WindowDays)+". Hover a cell for the count.")
+				@heatmapView(heatmapChartOf(view.Heatmap), "Team activity by weekday and hour", "No activity in this window.")
+			</section>
+		</div>
 	}
 }
 
@@ -388,6 +559,7 @@ templ repoCard(repo insight.RepoStats, view reposView) {
 			<div><dt>Stuck</dt><dd class={ templ.KV("bad", repo.Stuck > 0) }>{ strconv.Itoa(repo.Stuck) }</dd></div>
 			<div><dt>Cycle</dt><dd>{ formatMedian(repo.MedianCycle) }</dd></div>
 		</dl>
+		@sparklineView(sparklineOf(view.Activity[repo.Repo], view.BucketDays))
 		<div class="repo-foot">
 			<div class="avatar-stack">
 				for i, contribution := range repo.Contributors {
@@ -435,6 +607,16 @@ templ personPage(meta pageMeta, view personView) {
 			@stat("Review comments", strconv.Itoa(view.Stats.ReviewComments), trendHint(view.Stats.ReviewComments, view.Previous.ReviewComments), toneNeutral)
 			@stat("Commits", strconv.Itoa(view.Stats.Commits), trendHint(view.Stats.Commits, view.Previous.Commits), toneNeutral)
 			@stat("Active days", strconv.Itoa(view.Stats.ActiveDays), trendHint(view.Stats.ActiveDays, view.Previous.ActiveDays), toneNeutral)
+		</div>
+		<div class="columns even">
+			<section class="card">
+				@chartCardHead("Activity", "Pull requests they opened and merged, and reviews they gave, per "+bucketUnit(view.BucketDays)+". Hover a column for the numbers.", personActivitySeries)
+				@columnChartView(personActivityChart(view.Activity, view.BucketDays), "Their pull requests and reviews per "+bucketUnit(view.BucketDays), "No pull request or review in this window.")
+			</section>
+			<section class="card">
+				@cardHead("When they work", "Their actions by weekday and hour in "+view.TimeZone+", "+windowSentence(view.Filter.WindowDays)+". Hover a cell for the count.")
+				@heatmapView(heatmapChartOf(view.Heatmap), "Their activity by weekday and hour", "No activity in this window.")
+			</section>
 		</div>
 		<div class="columns">
 			<section class="card flush">

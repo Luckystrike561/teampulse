@@ -56,7 +56,8 @@ func run() error {
 		}
 	}()
 
-	source := github.NewClient(cfg.GitHub.Token, github.WithEndpoint(cfg.GitHub.Endpoint))
+	source := github.NewClient(cfg.GitHub.Token, github.WithEndpoint(cfg.GitHub.Endpoint),
+		github.WithRateLimitReserve(cfg.GitHub.RateLimitReservePercent))
 
 	scopes := collector.FixedScope(cfg.GitHub.Scope)
 	if cfg.GitHub.Scope == config.ScopeViewer {

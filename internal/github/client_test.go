@@ -2,9 +2,12 @@ package github
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +29,10 @@ func parseTime(t *testing.T, value string) time.Time {
 func TestClient_ListPullRequests(t *testing.T) {
 	t.Parallel()
 
-	var queries []string
+	var (
+		queries []string
+		counts  int
+	)
 
 	firstPage, err := os.ReadFile("testdata/search_first_page.json")
 	require.NoError(t, err)
@@ -35,6 +41,16 @@ func TestClient_ListPullRequests(t *testing.T) {
 		var req graphqlRequest
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 		assert.Equal(t, "Bearer token", r.Header.Get("Authorization"))
+
+		if strings.Contains(req.Query, "issueCount") {
+			counts++
+
+			_, _ = w.Write([]byte(`{"data":{"search":{"issueCount":30}}}`))
+
+			return
+		}
+
+		assert.InDelta(t, searchPageSize, req.Variables["first"], 0)
 
 		queries = append(queries, req.Variables["query"].(string))
 		if req.Variables["after"] == nil {
@@ -55,6 +71,7 @@ func TestClient_ListPullRequests(t *testing.T) {
 		parseTime(t, "2026-10-01T00:00:00Z"), parseTime(t, "2026-10-08T00:00:00Z"))
 
 	require.NoError(t, err)
+	assert.Equal(t, 1, counts)
 	assert.Equal(t, []string{
 		"is:pr org:acme updated:2026-10-01T00:00:00Z..2026-10-08T00:00:00Z",
 		"is:pr org:acme updated:2026-10-01T00:00:00Z..2026-10-08T00:00:00Z",
@@ -97,7 +114,7 @@ func TestClient_ListPullRequests_errors(t *testing.T) {
 		{
 			name:    "Error GraphQL rate limit",
 			status:  http.StatusOK,
-			body:    `{"errors":[{"type":"RATE_LIMITED","message":"slow down"}]}`,
+			body:    `{"errors":[{"type":"RATE_LIMIT","code":"graphql_rate_limit","message":"API rate limit exceeded"}]}`,
 			wantErr: ErrRateLimited,
 		},
 	}
@@ -117,6 +134,104 @@ func TestClient_ListPullRequests_errors(t *testing.T) {
 			assert.ErrorIs(t, err, c.wantErr)
 		})
 	}
+}
+
+func TestClient_rateLimit(t *testing.T) {
+	t.Parallel()
+
+	resetAt := time.Now().Add(time.Hour).Truncate(time.Second)
+	budget := func(remaining int) http.Header {
+		return http.Header{
+			"X-Ratelimit-Limit":     {"5000"},
+			"X-Ratelimit-Remaining": {strconv.Itoa(remaining)},
+			"X-Ratelimit-Reset":     {strconv.FormatInt(resetAt.Unix(), 10)},
+		}
+	}
+	emptyCount := `{"data":{"search":{"issueCount":0}}}`
+
+	cases := []struct {
+		name           string
+		header         http.Header
+		status         int
+		body           string
+		reservePercent int
+		wantCalls      int
+		wantErr        error
+		wantResetAt    time.Time
+		wantIsReserve  bool
+	}{
+		{
+			name: "Success above the reserve keeps querying", header: budget(3000), status: http.StatusOK,
+			body: emptyCount, reservePercent: 50, wantCalls: 2,
+		},
+		{
+			name: "Error below the reserve holds back until the reset", header: budget(1000), status: http.StatusOK,
+			body: emptyCount, reservePercent: 50, wantCalls: 1,
+			wantErr: ErrRateLimited, wantResetAt: resetAt, wantIsReserve: true,
+		},
+		{
+			name: "Error spent budget waits for the reset", header: budget(0), status: http.StatusForbidden,
+			wantCalls: 1, wantErr: ErrRateLimited, wantResetAt: resetAt,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			calls := 0
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls++
+
+				maps.Copy(w.Header(), c.header)
+
+				w.WriteHeader(c.status)
+				_, _ = w.Write([]byte(c.body))
+			}))
+			defer server.Close()
+
+			client := NewClient("token", WithEndpoint(server.URL), WithRateLimitReserve(c.reservePercent))
+			_, _ = client.ListPullRequests(t.Context(), "org:acme", time.Now(), time.Now())
+
+			_, err := client.ListPullRequests(t.Context(), "org:acme", time.Now(), time.Now())
+
+			assert.ErrorIs(t, err, c.wantErr)
+			assert.Equal(t, c.wantCalls, calls)
+
+			var rateLimitErr *RateLimitError
+			if c.wantErr != nil && assert.ErrorAs(t, err, &rateLimitErr) {
+				assert.WithinDuration(t, c.wantResetAt, rateLimitErr.ResetAt, time.Second)
+				assert.Equal(t, c.wantIsReserve, rateLimitErr.IsReserve)
+			}
+		})
+	}
+}
+
+func TestClient_rateLimit_retryAfter(t *testing.T) {
+	t.Parallel()
+
+	calls := 0
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+
+		w.Header().Set("Retry-After", "120")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+
+	client := NewClient("token", WithEndpoint(server.URL))
+	before := time.Now()
+	_, first := client.ListPullRequests(t.Context(), "org:acme", before, before)
+
+	_, err := client.ListPullRequests(t.Context(), "org:acme", before, before)
+
+	assert.Equal(t, 1, calls, "the second query waits for Retry-After")
+	assert.ErrorIs(t, first, ErrRateLimited)
+
+	var rateLimitErr *RateLimitError
+	require.ErrorAs(t, err, &rateLimitErr)
+	assert.WithinDuration(t, before.Add(2*time.Minute), rateLimitErr.RetryAt(), 5*time.Second)
 }
 
 func TestClient_ListViewerScopes(t *testing.T) {

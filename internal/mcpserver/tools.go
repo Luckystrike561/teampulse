@@ -48,13 +48,36 @@ type personInput struct {
 	WindowDays int    `json:"window_days,omitempty" jsonschema:"days back to look, 1 to 365, default 30"`
 }
 
+type activityInput struct {
+	Login      string `json:"login,omitempty" jsonschema:"GitHub login, everyone when empty"`
+	Repo       string `json:"repo,omitempty" jsonschema:"owner/name, every repository when empty"`
+	WindowDays int    `json:"window_days,omitempty" jsonschema:"days back to look, 1 to 365, default 30"`
+}
+
 type overviewOutput struct {
-	Window             windowOutput `json:"window"`
-	OpenPullRequests   int          `json:"open_pull_requests"`
-	AwaitingReview     int          `json:"awaiting_review" jsonschema:"open pull requests waiting on requested reviewers"`
-	MergedPullRequests int          `json:"merged_pull_requests"`
-	ActiveContributors int          `json:"active_contributors" jsonschema:"people active at least one day"`
-	Repositories       int          `json:"repositories" jsonschema:"repositories with activity in the window"`
+	Window                     windowOutput `json:"window"`
+	MedianCycleHours           *float64     `json:"median_cycle_hours,omitempty" jsonschema:"opening to merge"`
+	MedianFirstReviewWaitHours *float64     `json:"median_first_review_wait_hours,omitempty" jsonschema:"to first review"`
+
+	OpenByBlocker []blockerCountOutput `json:"open_by_blocker" jsonschema:"most first"`
+	OpenByAge     []ageBucketOutput    `json:"open_by_age" jsonschema:"youngest first"`
+
+	OpenPullRequests   int `json:"open_pull_requests"`
+	AwaitingReview     int `json:"awaiting_review" jsonschema:"open pull requests waiting on requested reviewers"`
+	MergedPullRequests int `json:"merged_pull_requests"`
+	ClosedWithoutMerge int `json:"closed_without_merge"`
+	Reviews            int `json:"reviews" jsonschema:"reviews on someone else's pull request, bots left out"`
+	ActiveContributors int `json:"active_contributors" jsonschema:"people active at least one day"`
+	Repositories       int `json:"repositories" jsonschema:"repositories with activity in the window"`
+}
+
+type activityOutput struct {
+	Window        windowOutput   `json:"window"`
+	Login         string         `json:"login,omitempty" jsonschema:"absent for everyone"`
+	TimeZone      string         `json:"time_zone"`
+	Buckets       []bucketOutput `json:"buckets" jsonschema:"oldest first"`
+	ByWeekdayHour [][]int        `json:"by_weekday_hour" jsonschema:"actions per weekday, Monday first, and hour 0 to 23"`
+	BucketDays    int            `json:"bucket_days" jsonschema:"calendar days each bucket spans"`
 }
 
 type checkInsOutput struct {
@@ -105,10 +128,19 @@ func (s *Server) addTools(server *mcp.Server) {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "get_overview",
-		Description: "Counts open, awaiting review and merged pull requests, active contributors and repositories.",
+		Name: "get_overview",
+		Description: "Counts open, awaiting review, merged and closed unmerged pull requests, reviews, active " +
+			"contributors and repositories, with the median cycle time and first review wait, and splits the " +
+			"open pull requests by what they wait for and by age.",
 		Annotations: readOnly,
 	}, s.getOverview)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "get_activity",
+		Description: "Shows activity over time for everyone or one person: pull requests opened, merged and " +
+			"closed, reviews given, all actions and the median cycle time per day (per week past 31 days), " +
+			"and actions by weekday and hour in the team's time zone.",
+		Annotations: readOnly,
+	}, s.getActivity)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "list_check_ins",
 		Description: "Lists the people with no pull request, review, comment or commit for the configured number " +
@@ -146,10 +178,15 @@ func (s *Server) addTools(server *mcp.Server) {
 		Description: "Lists each repository with its open, merged and stuck pull requests and its contributors.",
 		Annotations: readOnly,
 	}, s.listRepositories)
+
+	s.addSyncTools(server)
+}
+
+func (s *Server) addSyncTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "get_sync_status",
 		Description: "Reports whether a GitHub sync is running and how the latest one ended.",
-		Annotations: readOnly,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true},
 	}, s.getSyncStatus)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "start_sync",
@@ -230,12 +267,45 @@ func (s *Server) getOverview(
 	overview := insight.OverviewOf(snap.PullRequests, s.personStats(snap), snap.Since, snap.Now)
 
 	return nil, overviewOutput{
-		Window:             snap.Window,
-		OpenPullRequests:   overview.Open,
-		AwaitingReview:     overview.AwaitingReview,
-		MergedPullRequests: overview.Merged,
-		ActiveContributors: overview.Contributors,
-		Repositories:       len(snap.Repos),
+		Window:                     snap.Window,
+		MedianCycleHours:           medianHours(overview.MedianCycle),
+		MedianFirstReviewWaitHours: medianHours(overview.MedianFirstReviewWait),
+		OpenByBlocker:              blockerCountsToOutput(insight.ListBlockerCounts(snap.PullRequests)),
+		OpenByAge:                  ageBucketsToOutput(insight.ListOpenAges(snap.PullRequests, snap.Now)),
+		OpenPullRequests:           overview.Open,
+		AwaitingReview:             overview.AwaitingReview,
+		MergedPullRequests:         overview.Merged,
+		ClosedWithoutMerge:         overview.Closed,
+		Reviews:                    overview.Reviews,
+		ActiveContributors:         overview.Contributors,
+		Repositories:               len(snap.Repos),
+	}, nil
+}
+
+func (s *Server) getActivity(
+	ctx context.Context, _ *mcp.CallToolRequest, input activityInput,
+) (*mcp.CallToolResult, activityOutput, error) {
+	snap, err := s.loadSnapshot(ctx, input.Repo, input.WindowDays)
+	if err != nil {
+		return nil, activityOutput{}, err
+	}
+
+	login := strings.TrimSpace(input.Login)
+	timeline := insight.Timeline{
+		Since:    snap.Since,
+		Now:      snap.Now,
+		Location: s.settings.Location,
+		Days:     insight.BucketDaysFor(snap.Window.Days),
+	}
+
+	return nil, activityOutput{
+		Window:     snap.Window,
+		Login:      login,
+		TimeZone:   s.settings.Location.String(),
+		Buckets:    bucketsToOutput(insight.ListBuckets(snap.PullRequests, login, timeline)),
+		BucketDays: timeline.Days,
+		ByWeekdayHour: heatmapToOutput(
+			insight.HeatmapOf(snap.PullRequests, login, snap.Since, snap.Now, s.settings.Location)),
 	}, nil
 }
 

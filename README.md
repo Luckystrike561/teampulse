@@ -7,7 +7,13 @@ A small web app that watches the GitHub pull requests of your repositories and a
 - **How does each person work?** A ranking of every contributor per metric over 7, 30 or 90 days with the change since the window before, and a page per person comparing their speed, quality, reviews and workload with the median, so good workflows can be shared and slowdowns caught early.
 - **Who reviews whom?** Reviewer and author pairs, and a bus factor per repository, to spot knowledge silos.
 
-Every page can be narrowed to one repository with the picker in the top bar, and the **Repositories** page lists each repository with its open, merged and stuck pull requests and its contributors.
+Every page can be narrowed to one repository with the picker in the top bar, and the **Repositories** page lists each repository with its open, merged and stuck pull requests, its contributors and a sparkline of its activity.
+
+Charts are server-rendered SVG, so they need no JavaScript. Hover a column, point or cell for its numbers.
+
+- **Today** adds team stats (median cycle time and first review wait, and reviews with the change since the window before), a throughput chart of pull requests opened and merged per day, the weekly median cycle time, the age of open pull requests and what they wait on.
+- **Contributors** shows when the team works, as a heatmap of actions by weekday and hour in `team.time_zone`.
+- **The person page** charts their pull requests opened and merged and reviews given over the window, with their own weekday and hour heatmap.
 
 The same answers are served to AI agents as [Model Context Protocol](https://modelcontextprotocol.io) tools at `/mcp`.
 
@@ -26,6 +32,7 @@ flowchart LR
 ```
 
 - The **collector** searches `is:pr <scope> updated:<from>..<to>` one week at a time (GitHub caps a search at 1,000 results) and stores each pull request with its timeline: ready for review, review requests, reviews and their comments, conversation comments, commits, merge, and the CI state of the head commit. The first run reads `history_days` back. Later runs resume where the previous one stopped, every `sync.interval` or when **Sync now** is pressed.
+- **GitHub's rate limit** is shared by every token of your account (5,000 GraphQL points an hour), so teampulse spends it carefully. Each search first asks for a one-point count and only fetches when something changed, sized to what it found, so a quiet 15-minute sync costs a point per scope. It reads the budget GitHub reports with every reply and pauses once less than `github.rate_limit_reserve_percent` is left, leaving the rest to your other tools. When GitHub refuses a query anyway, it waits for the time GitHub asks for. A paused sync shows **Paused until** in the top bar and resumes where it stopped.
 - With `scope: viewer`, the collector asks GitHub at the start of every sync which repositories the token can reach. It syncs `user:<you>`, one `org:<name>` per organization you belong to, and a `repo:<owner/name>` for each remaining repository you own or collaborate on. Every scope keeps its own sync progress, so a newly discovered repository gets a full history backfill while known ones resume where they stopped.
 - The **webhook** (optional) refetches the one pull request a `pull_request`, `pull_request_review`, `pull_request_review_comment`, `issue_comment` or `check_suite` delivery is about, so pages stay current between syncs.
 - **insight** is pure Go over the stored pull requests: phases of a pull request, what an open one waits for, per-person and per-repository stats, ranking, medians and check-ins.
@@ -54,6 +61,8 @@ flowchart LR
 | Off-hours | Share of their activity on weekends or outside 8:00 to 20:00 in `team.time_zone`. Shown on the person page only, as a burnout signal |
 | Trend | The same counts over the window just before, shown as `+2` or `−1` |
 | Bus factor (per repo) | Fewest contributors whose actions add up to half of the repository's |
+| Activity buckets | Charts split the window into calendar days in `team.time_zone`, or weeks for windows over 31 days |
+| Actions (heatmap, sparkline) | Pull requests opened and every timeline event a person is the actor of, bots left out |
 | Phases (per PR) | Draft, wait for first review, review rounds, author response to change requests, approved until merge |
 
 A pull request's blocker is decided in this order: draft, CI failing, changes requested after the last push, pending reviewers, approved after the last push, otherwise nobody was asked to review.
@@ -96,6 +105,7 @@ Settings come from an optional YAML file (`-config teampulse.yaml`, see [teampul
 | `github.token` / `github.token_file` | required | Token, or a file holding it |
 | `github.scope` | required | Search qualifiers selecting pull requests, such as `org:acme` or `repo:acme/api repo:acme/web`, kept as one search. `viewer` syncs every repository the token's user owns, collaborates on or reaches through an organization |
 | `github.endpoint` | `https://api.github.com/graphql` | GraphQL endpoint, for GitHub Enterprise Server |
+| `github.rate_limit_reserve_percent` | `50` | Share of the account's GraphQL rate limit teampulse never uses, left to your other tools. 0 to 90 |
 | `team.members` | everyone active in scope | Logins tracked (space separated in the environment). Bots are always left out |
 | `team.quiet_working_days` | `3` | Working days without activity before someone is listed for a check-in |
 | `team.stuck_after` | `24h` | How long a pull request waits on the same thing before it is listed as stuck |
@@ -117,7 +127,8 @@ Add an organization (or repository) webhook pointing at `https://<host>/webhook`
 
 | Tool | Answers |
 |---|---|
-| `get_overview` | Open, awaiting review and merged pull requests, active contributors, repositories |
+| `get_overview` | Open, awaiting review, merged and closed unmerged pull requests, reviews, active contributors, repositories, median cycle time and first review wait, and the open pull requests by blocker and by age |
+| `get_activity` | For everyone or one `login`: pull requests opened, merged and closed, reviews, actions and median cycle time per day (per week past 31 days), and actions by weekday and hour |
 | `list_check_ins` | People quiet for `team.quiet_working_days`, with their open pull requests and blockers |
 | `list_stuck_pull_requests` | Open pull requests waiting longer than `team.stuck_after`, why, and on whom |
 | `list_contributors` | Every contributor ranked on one metric, with the medians and each person's counts over the window before |

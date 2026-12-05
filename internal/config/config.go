@@ -25,6 +25,10 @@ type Config struct {
 // token's user can reach, instead of a fixed set of search qualifiers.
 const ScopeViewer = "viewer"
 
+// maxReservePercent leaves teampulse at least a tenth of the budget, so a
+// sync can still make progress.
+const maxReservePercent = 90
+
 // GitHubConfig says what to read from GitHub and with which credentials.
 type GitHubConfig struct {
 	Token     string `mapstructure:"token"`      // TEAMPULSE_GITHUB_TOKEN or TEAMPULSE_GITHUB_TOKEN_FILE, required
@@ -35,6 +39,10 @@ type GitHubConfig struct {
 	// for every repository the token's user owns, collaborates on or reaches
 	// through an organization. Required.
 	Scope string `mapstructure:"scope"`
+	// RateLimitReservePercent is the share of the token's GraphQL points
+	// teampulse leaves to the other tools using the same account: below it,
+	// the sync pauses until GitHub resets the budget. Default: 50.
+	RateLimitReservePercent int `mapstructure:"rate_limit_reserve_percent"`
 }
 
 // TeamConfig says who is tracked and when someone needs attention.
@@ -121,6 +129,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("github.token_file", "")
 	v.SetDefault("github.endpoint", "https://api.github.com/graphql")
 	v.SetDefault("github.scope", "")
+	v.SetDefault("github.rate_limit_reserve_percent", 50)
 	v.SetDefault("team.members", []string{})
 	v.SetDefault("team.quiet_working_days", 3)
 	v.SetDefault("team.stuck_after", 24*time.Hour)
@@ -181,6 +190,9 @@ func (c *Config) validate() error {
 		return fmt.Errorf("couldn't use team.quiet_working_days %d: want at least 1", c.Team.QuietWorkingDays)
 	case c.Sync.Interval < time.Minute:
 		return fmt.Errorf("couldn't use sync.interval %s: want at least 1m", c.Sync.Interval)
+	case c.GitHub.RateLimitReservePercent < 0 || c.GitHub.RateLimitReservePercent > maxReservePercent:
+		return fmt.Errorf("couldn't use github.rate_limit_reserve_percent %d: want 0 to %d",
+			c.GitHub.RateLimitReservePercent, maxReservePercent)
 	case c.Sync.HistoryDays < 1:
 		return fmt.Errorf("couldn't use sync.history_days %d: want at least 1", c.Sync.HistoryDays)
 	}

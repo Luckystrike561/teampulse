@@ -32,10 +32,11 @@ const (
 )
 
 type syncView struct {
-	FinishedAt time.Time
-	Error      string
-	Synced     int
-	IsRunning  bool
+	FinishedAt  time.Time
+	PausedUntil time.Time
+	Error       string
+	Synced      int
+	IsRunning   bool
 }
 
 // filter narrows a page to one repository, every repository when Repo is
@@ -98,24 +99,33 @@ func windowLinks(current filter, urlOf func(filter) string) []windowLink {
 }
 
 type todayView struct {
-	Now              time.Time
-	Filter           filter
-	CheckIns         []insight.CheckIn
-	Stuck            []insight.StuckPullRequest
-	Overview         insight.Overview
+	Now      time.Time
+	Filter   filter
+	CheckIns []insight.CheckIn
+	Stuck    []insight.StuckPullRequest
+	Overview insight.Overview
+	// Previous is the overview of the window before, for trends.
+	Previous         insight.Overview
+	Throughput       []insight.Bucket
+	CycleTrend       []insight.Bucket
+	Blockers         []insight.BlockerCount
+	OpenAges         []insight.AgeBucket
 	QuietWorkingDays int
 	StuckAfter       time.Duration
 	RepoCount        int
+	BucketDays       int
 }
 
 type contributorsView struct {
-	Now    time.Time
-	Filter filter
-	Stats  []insight.PersonStats
+	Now      time.Time
+	Filter   filter
+	TimeZone string
+	Stats    []insight.PersonStats
 	// Previous holds each person's stats over the window before this one.
 	Previous    map[string]insight.PersonStats
 	ReviewPairs []insight.ReviewPair
 	Medians     insight.Medians
+	Heatmap     insight.Heatmap
 	Sort        insight.Column
 }
 
@@ -123,6 +133,9 @@ type reposView struct {
 	Now    time.Time
 	Filter filter
 	Repos  []insight.RepoStats
+	// Activity holds each repository's buckets over the window.
+	Activity   map[string][]insight.Bucket
+	BucketDays int
 }
 
 type personView struct {
@@ -133,11 +146,14 @@ type personView struct {
 	AwaitingThem    []insight.StuckPullRequest
 	ReviewedBy      []insight.ReviewCount
 	ReviewsFor      []insight.ReviewCount
+	Activity        []insight.Bucket
 	Stats           insight.PersonStats
 	Previous        insight.PersonStats
 	Medians         insight.Medians
+	Heatmap         insight.Heatmap
 	QuietWorkDays   int
 	OffHoursPercent int
+	BucketDays      int
 }
 
 func todayURL(f filter) string {
@@ -175,6 +191,17 @@ func scopeSentence(f filter, everywhere string) string {
 
 func windowSentence(days int) string {
 	return "last " + strconv.Itoa(days) + " days"
+}
+
+// windowTrendHint names the window and how current changed since the
+// window before it.
+func windowTrendHint(days, current, previous int) string {
+	delta := deltaNote(current, previous)
+	if delta.Text == "" {
+		return windowSentence(days)
+	}
+
+	return windowSentence(days) + ", " + delta.Text
 }
 
 func noActivitySentence(f filter) string {
@@ -322,12 +349,51 @@ func columnLabel(c insight.Column) string {
 	}
 }
 
+const (
+	openPullRequestsDescription = "Pull requests they authored that are open now, whatever the window."
+	reviewRequestsDescription   = "Open pull requests waiting on their review now, whatever the window."
+)
+
 func columnHint(c insight.Column) string {
 	if c.IsLowerBetter() {
-		return "median, lower ranks first"
+		return "Ranks lower first. Click to sort."
 	}
 
-	return "higher ranks first"
+	return "Ranks higher first. Click to sort."
+}
+
+// columnDescription says what a ranking column measures.
+func columnDescription(c insight.Column) string {
+	switch c {
+	case insight.ColumnMerged:
+		return "Pull requests they authored that were merged in the window."
+	case insight.ColumnMergedWithoutChanges:
+		return "Share of their merged pull requests that no review asked to change."
+	case insight.ColumnCycle:
+		return "Median time from opening a pull request to merging it, over their pull requests merged in the window."
+	case insight.ColumnSize:
+		return "Median lines added plus deleted in the pull requests they opened."
+	case insight.ColumnAuthorResponse:
+		return "Median time they took to answer a change request with a commit or comment, " +
+			"over their merged pull requests that had one."
+	case insight.ColumnReviews:
+		return "Reviews they submitted: approvals, change requests and comments. " +
+			"GitHub records a reply in a review thread as a review too."
+	case insight.ColumnReviewResponse:
+		return "Median time from being asked for a review to submitting it."
+	case insight.ColumnReviewComments:
+		return "Comments they left inside reviews and on diff lines."
+	case insight.ColumnCommits:
+		return "Commits they authored on pull requests. Commits pushed straight to a branch are not seen."
+	case insight.ColumnActiveDays:
+		return "Days with at least one pull request opened, review, comment or commit."
+	case insight.ColumnLastActivity:
+		return "When they last opened, reviewed, commented on or pushed to a pull request."
+	case insight.ColumnUnspecified:
+		return ""
+	default:
+		return ""
+	}
 }
 
 func cellOf(s insight.PersonStats, c insight.Column, now time.Time) string {
@@ -395,7 +461,7 @@ func barWidth(stats []insight.PersonStats, person insight.PersonStats, column in
 		return ""
 	}
 
-	return templ.SafeCSS(fmt.Sprintf("width:%.1f%%", float64(count)*100/float64(highest)))
+	return percentWidth(count, highest)
 }
 
 // tone colours a value: good, bad, warn or neutral when empty.
@@ -406,6 +472,7 @@ const (
 	toneGood    tone = "good"
 	toneBad     tone = "bad"
 	toneWarn    tone = "warn"
+	toneInfo    tone = "info"
 )
 
 func toneIf(isRaised bool, raised tone) tone {
@@ -709,17 +776,25 @@ func busFactorTone(repo insight.RepoStats) tone {
 const badgeClass = "badge"
 
 func blockerClass(kind insight.BlockerKind) string {
+	if kindTone := blockerTone(kind); kindTone != toneNeutral {
+		return badgeClass + " " + string(kindTone)
+	}
+
+	return badgeClass
+}
+
+func blockerTone(kind insight.BlockerKind) tone {
 	switch kind {
 	case insight.BlockerKindChecksFailing:
-		return badgeClass + " bad"
+		return toneBad
 	case insight.BlockerKindAwaitingReview, insight.BlockerKindNoReviewer:
-		return badgeClass + " warn"
+		return toneWarn
 	case insight.BlockerKindAwaitingAuthor, insight.BlockerKindAwaitingMerge:
-		return badgeClass + " info"
+		return toneInfo
 	case insight.BlockerKindDraft, insight.BlockerKindUnspecified:
-		return badgeClass
+		return toneNeutral
 	default:
-		return badgeClass
+		return toneNeutral
 	}
 }
 

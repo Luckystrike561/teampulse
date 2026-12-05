@@ -155,8 +155,30 @@ type repoStatsOutput struct {
 	BusFactor        int                  `json:"bus_factor" jsonschema:"fewest people doing half the work"`
 }
 
+type blockerCountOutput struct {
+	Reason       string `json:"reason" jsonschema:"what the pull requests wait for"`
+	PullRequests int    `json:"pull_requests"`
+}
+
+type ageBucketOutput struct {
+	MaxHours     *float64 `json:"max_hours,omitempty" jsonschema:"absent on the oldest bucket"`
+	MinHours     float64  `json:"min_hours"`
+	PullRequests int      `json:"pull_requests" jsonschema:"open pull requests opened this long ago"`
+}
+
+type bucketOutput struct {
+	Start            time.Time `json:"start"`
+	MedianCycleHours *float64  `json:"median_cycle_hours,omitempty" jsonschema:"over pull requests merged in it"`
+	Opened           int       `json:"opened"`
+	Merged           int       `json:"merged"`
+	Closed           int       `json:"closed" jsonschema:"closed without merge"`
+	Reviews          int       `json:"reviews" jsonschema:"on someone else's pull request"`
+	Actions          int       `json:"actions" jsonschema:"pull requests opened and every timeline event"`
+}
+
 type syncStatusOutput struct {
 	FinishedAt         time.Time `json:"finished_at,omitzero" jsonschema:"absent before the first sync"`
+	PausedUntil        time.Time `json:"paused_until,omitzero" jsonschema:"when a sync stopped by the rate limit resumes"`
 	Error              string    `json:"error,omitempty" jsonschema:"why the latest sync failed"`
 	SyncedPullRequests int       `json:"synced_pull_requests" jsonschema:"pull requests stored by the latest sync"`
 	IsRunning          bool      `json:"is_running"`
@@ -366,6 +388,7 @@ func repoStatsToOutput(stats []insight.RepoStats) []repoStatsOutput {
 func syncStatusToOutput(status collector.Status) syncStatusOutput {
 	output := syncStatusOutput{
 		FinishedAt:         status.FinishedAt,
+		PausedUntil:        status.PausedUntil,
 		SyncedPullRequests: status.Synced,
 		IsRunning:          status.IsRunning,
 	}
@@ -374,4 +397,54 @@ func syncStatusToOutput(status collector.Status) syncStatusOutput {
 	}
 
 	return output
+}
+
+func blockerCountsToOutput(counts []insight.BlockerCount) []blockerCountOutput {
+	outputs := make([]blockerCountOutput, 0, len(counts))
+	for _, count := range counts {
+		outputs = append(outputs, blockerCountOutput{Reason: count.Kind.String(), PullRequests: count.PullRequests})
+	}
+
+	return outputs
+}
+
+func ageBucketsToOutput(ages []insight.AgeBucket) []ageBucketOutput {
+	outputs := make([]ageBucketOutput, 0, len(ages))
+	for _, age := range ages {
+		output := ageBucketOutput{MinHours: hours(age.Min), PullRequests: age.PullRequests}
+		if age.Max > 0 {
+			maxHours := hours(age.Max)
+			output.MaxHours = &maxHours
+		}
+
+		outputs = append(outputs, output)
+	}
+
+	return outputs
+}
+
+func bucketsToOutput(buckets []insight.Bucket) []bucketOutput {
+	outputs := make([]bucketOutput, 0, len(buckets))
+	for _, bucket := range buckets {
+		outputs = append(outputs, bucketOutput{
+			Start:            bucket.Start,
+			MedianCycleHours: medianHours(bucket.MedianCycle),
+			Opened:           bucket.Opened,
+			Merged:           bucket.Merged,
+			Closed:           bucket.Closed,
+			Reviews:          bucket.Reviews,
+			Actions:          bucket.Actions,
+		})
+	}
+
+	return outputs
+}
+
+func heatmapToOutput(heatmap insight.Heatmap) [][]int {
+	days := make([][]int, 0, len(heatmap))
+	for _, day := range heatmap {
+		days = append(days, day[:])
+	}
+
+	return days
 }

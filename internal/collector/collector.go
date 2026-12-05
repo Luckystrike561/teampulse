@@ -4,6 +4,7 @@ package collector
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -34,14 +35,25 @@ const (
 	// overlap re-reads the end of the previous sync, because GitHub's search
 	// index lags behind updates by up to a few minutes.
 	overlap = 15 * time.Minute
+	// minPauseWait keeps Run from spinning when a pause ends as it is read.
+	minPauseWait = time.Second
 )
+
+// retryLater is an error from a Source that asks to wait before querying
+// GitHub again, such as a rate limit.
+type retryLater interface {
+	RetryAt() time.Time
+}
 
 // Status is the outcome of the latest sync.
 type Status struct {
 	FinishedAt time.Time
-	Err        error
-	Synced     int
-	IsRunning  bool
+	// PausedUntil is when a sync stopped by GitHub's rate limit resumes, zero
+	// when it was not stopped. The progress made before the pause is kept.
+	PausedUntil time.Time
+	Err         error
+	Synced      int
+	IsRunning   bool
 }
 
 // ScopeResolver lists the GitHub search scopes to sync, each one a set of
@@ -158,20 +170,32 @@ func (c *Collector) Status() Status {
 }
 
 // Run syncs right away, then every interval and on Trigger, until ctx ends.
+// A sync paused by GitHub's rate limit resumes when the pause ends.
 func (c *Collector) Run(ctx context.Context, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
 	for {
 		c.runOnce(ctx)
 
+		timer := time.NewTimer(c.nextWait(interval))
+
 		select {
 		case <-ctx.Done():
+			timer.Stop()
+
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		case <-c.trigger:
+			timer.Stop()
 		}
 	}
+}
+
+func (c *Collector) nextWait(interval time.Duration) time.Duration {
+	pausedUntil := c.Status().PausedUntil
+	if pausedUntil.IsZero() {
+		return interval
+	}
+
+	return max(pausedUntil.Sub(c.now()), minPauseWait)
 }
 
 func (c *Collector) runOnce(ctx context.Context) {
@@ -179,14 +203,24 @@ func (c *Collector) runOnce(ctx context.Context) {
 	started := c.now()
 
 	synced, err := c.Sync(ctx)
-	if err != nil {
+	status := Status{FinishedAt: c.now(), Synced: synced}
+
+	var paused retryLater
+
+	switch {
+	case errors.As(err, &paused):
+		status.PausedUntil = paused.RetryAt()
+		slog.WarnContext(ctx, "paused sync for GitHub's rate limit", "error", err, "count", synced,
+			"until", status.PausedUntil)
+	case err != nil:
+		status.Err = err
 		slog.ErrorContext(ctx, "couldn't sync pull requests", "error", err)
-	} else {
+	default:
 		slog.InfoContext(ctx, "synced pull requests", "count", synced,
 			"duration", c.now().Sub(started).Round(time.Millisecond))
 	}
 
-	c.setStatus(Status{FinishedAt: c.now(), Err: err, Synced: synced})
+	c.setStatus(status)
 }
 
 func (c *Collector) markRunning() {

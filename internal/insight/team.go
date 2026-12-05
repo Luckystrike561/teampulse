@@ -131,7 +131,7 @@ func ListAuthorsReviewedBy(pairs []ReviewPair, reviewer string) []ReviewCount {
 func OffHoursPercent(prs []*model.PullRequest, login string, since, now time.Time, loc *time.Location) int {
 	var total, off int
 
-	count := func(at time.Time) {
+	eachActivity(prs, login, func(at time.Time) {
 		if !isWithin(at, since, now) {
 			return
 		}
@@ -141,19 +141,7 @@ func OffHoursPercent(prs []*model.PullRequest, login string, since, now time.Tim
 		if isOffHours(at.In(loc)) {
 			off++
 		}
-	}
-
-	for _, pr := range prs {
-		if pr.Author == login {
-			count(pr.CreatedAt)
-		}
-
-		for _, event := range pr.Events {
-			if event.Actor == login {
-				count(event.At)
-			}
-		}
-	}
+	})
 
 	return percentOf(off, total)
 }

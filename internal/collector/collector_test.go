@@ -118,3 +118,52 @@ func TestCollector_Sync(t *testing.T) {
 		})
 	}
 }
+
+type rateLimitedError struct{ resetAt time.Time }
+
+func (e rateLimitedError) Error() string { return "rate limited" }
+
+func (e rateLimitedError) RetryAt() time.Time { return e.resetAt }
+
+func TestCollector_runOnce(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.October, 20, 12, 0, 0, 0, time.UTC)
+	resetAt := now.Add(40 * time.Minute)
+	errGitHub := errors.New("github down")
+
+	cases := []struct {
+		name            string
+		listErr         error
+		wantPausedUntil time.Time
+		wantErr         error
+		wantWait        time.Duration
+	}{
+		{
+			name: "Success rate limit pauses until GitHub's retry time", listErr: rateLimitedError{resetAt: resetAt},
+			wantPausedUntil: resetAt, wantWait: 40 * time.Minute,
+		},
+		{
+			name: "Error other failures wait for the next interval", listErr: errGitHub,
+			wantErr: errGitHub, wantWait: time.Hour,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl := gomock.NewController(t)
+			source, store := NewMockSource(ctrl), NewMockStore(ctrl)
+			store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil)
+			source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", gomock.Any(), gomock.Any()).Return(nil, c.listErr)
+			collector := NewCollector(source, store, FixedScope("org:acme"), WithClock(func() time.Time { return now }))
+
+			collector.runOnce(context.Background())
+
+			status := collector.Status()
+			assert.Equal(t, c.wantPausedUntil, status.PausedUntil)
+			assert.ErrorIs(t, status.Err, c.wantErr)
+			assert.Equal(t, c.wantWait, collector.nextWait(time.Hour))
+		})
+	}
+}
