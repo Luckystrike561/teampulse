@@ -137,3 +137,41 @@ func (mr *MockStoreMockRecorder) UpsertSyncedUntil(ctx, scope, until any) *gomoc
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertSyncedUntil", reflect.TypeOf((*MockStore)(nil).UpsertSyncedUntil), ctx, scope, until)
 }
+
+// MockretryLater is a mock of retryLater interface.
+type MockretryLater struct {
+	ctrl     *gomock.Controller
+	recorder *MockretryLaterMockRecorder
+	isgomock struct{}
+}
+
+// MockretryLaterMockRecorder is the mock recorder for MockretryLater.
+type MockretryLaterMockRecorder struct {
+	mock *MockretryLater
+}
+
+// NewMockretryLater creates a new mock instance.
+func NewMockretryLater(ctrl *gomock.Controller) *MockretryLater {
+	mock := &MockretryLater{ctrl: ctrl}
+	mock.recorder = &MockretryLaterMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockretryLater) EXPECT() *MockretryLaterMockRecorder {
+	return m.recorder
+}
+
+// RetryAt mocks base method.
+func (m *MockretryLater) RetryAt() time.Time {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RetryAt")
+	ret0, _ := ret[0].(time.Time)
+	return ret0
+}
+
+// RetryAt indicates an expected call of RetryAt.
+func (mr *MockretryLaterMockRecorder) RetryAt() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RetryAt", reflect.TypeOf((*MockretryLater)(nil).RetryAt))
+}
