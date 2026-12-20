@@ -18,16 +18,24 @@ func TestListRepoStats(t *testing.T) {
 	prs := []*model.PullRequest{
 		api,
 		{
-			Repo:      "acme/web",
-			Author:    "cy",
-			State:     model.PullRequestStateOpen,
-			CreatedAt: monday,
-			ReadyAt:   monday,
+			Repo:             "acme/web",
+			Author:           "cy",
+			State:            model.PullRequestStateOpen,
+			CreatedAt:        monday,
+			ReadyAt:          monday,
+			PendingReviewers: []string{"ann"},
 			Events: []model.Event{
 				event(1, model.EventKindReviewRequested, "cy", "ann"),
 				event(2, model.EventKindComment, "dependabot[bot]", ""),
 				event(-48, model.EventKindComment, "old", ""),
 			},
+		},
+		{
+			Repo:      "acme/web",
+			Author:    "dee",
+			State:     model.PullRequestStateOpen,
+			CreatedAt: hoursAfter(monday, 1),
+			ReadyAt:   hoursAfter(monday, 1),
 		},
 	}
 
@@ -45,8 +53,8 @@ func TestListRepoStats(t *testing.T) {
 		{
 			Repo:         "acme/web",
 			LastActivity: hoursAfter(monday, 2),
-			Contributors: []Contribution{{Login: "cy", Actions: 1}},
-			Open:         1,
+			Contributors: []Contribution{{Login: "cy", Actions: 1}, {Login: "dee", Actions: 1}},
+			Open:         2,
 			Stuck:        1,
 			BusFactor:    1,
 		},

@@ -162,7 +162,7 @@ func (k BlockerKind) String() string {
 	case BlockerKindDraft:
 		return "draft"
 	case BlockerKindNoReviewer:
-		return "no reviewer requested"
+		return "review not requested"
 	case BlockerKindAwaitingReview:
 		return "waiting for review"
 	case BlockerKindChecksFailing:
@@ -289,4 +289,19 @@ func ListStuck(prs []*model.PullRequest, now time.Time, minAge time.Duration) []
 	})
 
 	return stuck
+}
+
+// CountStuck counts the pull requests of stuck that are blocked, leaving out
+// those nobody was asked to review: asking is their author's next step, not
+// a block.
+func CountStuck(stuck []StuckPullRequest) int {
+	count := 0
+
+	for _, s := range stuck {
+		if s.Blocker.Kind != BlockerKindNoReviewer {
+			count++
+		}
+	}
+
+	return count
 }

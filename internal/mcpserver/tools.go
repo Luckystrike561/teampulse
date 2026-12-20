@@ -150,7 +150,7 @@ func (s *Server) addTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "list_stuck_pull_requests",
 		Description: "Lists open pull requests waiting on the same thing for longer than the configured threshold, " +
-			"with the reason (no reviewer, waiting for review, CI failing, changes requested, approved not merged) " +
+			"with the reason (review not requested, waiting for review, CI failing, changes requested, approved not merged) " +
 			"and who can unblock them. Drafts are left out.",
 		Annotations: readOnly,
 	}, s.listStuckPullRequests)

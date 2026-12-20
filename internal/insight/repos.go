@@ -25,7 +25,8 @@ type RepoStats struct {
 	Contributors []Contribution
 	Open         int
 	Merged       int
-	Stuck        int
+	// Stuck counts the stuck pull requests as CountStuck does.
+	Stuck int
 	// BusFactor is the fewest contributors whose actions add up to half of
 	// the repository's or more: how few people leaving would stall it.
 	BusFactor int
@@ -76,7 +77,7 @@ func groupByRepo(prs []*model.PullRequest) map[string][]*model.PullRequest {
 }
 
 func repoStats(repo string, prs []*model.PullRequest, since, now time.Time, stuckAfter time.Duration) RepoStats {
-	stats := RepoStats{Repo: repo, Stuck: len(ListStuck(prs, now, stuckAfter))}
+	stats := RepoStats{Repo: repo, Stuck: CountStuck(ListStuck(prs, now, stuckAfter))}
 	actions := map[string]int{}
 
 	var cycles []time.Duration

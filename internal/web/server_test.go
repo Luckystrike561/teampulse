@@ -1,0 +1,93 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Luckystrike561/teampulse/internal/collector"
+	"github.com/Luckystrike561/teampulse/internal/model"
+)
+
+var now = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+
+type storedPullRequests []*model.PullRequest
+
+func (s storedPullRequests) ListPullRequests(context.Context, time.Time) ([]*model.PullRequest, error) {
+	return append([]*model.PullRequest(nil), s...), nil
+}
+
+type idleSyncer struct{}
+
+func (idleSyncer) Trigger() {}
+
+func (idleSyncer) Status() collector.Status {
+	return collector.Status{FinishedAt: now.Add(-time.Hour)}
+}
+
+// stuckPullRequests holds one pull request waiting for a requested
+// reviewer and two nobody was asked to review, all stuck for two days.
+func stuckPullRequests() storedPullRequests {
+	opened := now.Add(-48 * time.Hour)
+	pullRequest := func(number int, title string, pendingReviewers ...string) *model.PullRequest {
+		return &model.PullRequest{
+			ID: title, Repo: "acme/api", Number: number, Title: title, Author: "ann",
+			State: model.PullRequestStateOpen, Checks: model.CheckStateSuccess,
+			CreatedAt: opened, ReadyAt: opened, UpdatedAt: opened,
+			PendingReviewers: pendingReviewers,
+		}
+	}
+
+	return storedPullRequests{
+		pullRequest(1, "Add billing", "bob"),
+		pullRequest(2, "Fix login"),
+		pullRequest(3, "Bump deps"),
+	}
+}
+
+func get(t *testing.T, path string) string {
+	t.Helper()
+
+	server := NewServer(stuckPullRequests(), idleSyncer{},
+		Settings{Location: time.UTC, QuietWorkingDays: 3, StuckAfter: 24 * time.Hour})
+	server.now = func() time.Time { return now }
+
+	mux := http.NewServeMux()
+	server.Routes(mux)
+
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+	require.Equal(t, http.StatusOK, recorder.Code)
+
+	return recorder.Body.String()
+}
+
+func TestServer_handleToday(t *testing.T) {
+	t.Parallel()
+
+	body := get(t, "/")
+
+	assert.Contains(t, body, `<div class="stat-label">Stuck</div><div class="stat-value">1</div>`)
+
+	start := strings.Index(body, "<h2>Stuck pull requests</h2>")
+	require.NotEqual(t, -1, start)
+	list, _, found := strings.Cut(body[start:], "</section>")
+	require.True(t, found)
+
+	assert.Equal(t, 3, strings.Count(list, `<li class="row">`))
+	assert.Equal(t, 2, strings.Count(list, ">review not requested</span>"))
+	assert.Equal(t, 1, strings.Count(list, ">waiting for review</span>"))
+	assert.NotContains(t, body, "no reviewer requested")
+}
+
+func TestServer_handleRepos(t *testing.T) {
+	t.Parallel()
+
+	assert.Contains(t, get(t, "/repos"), `<dt>Stuck</dt><dd class="bad">1</dd>`)
+}

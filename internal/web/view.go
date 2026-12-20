@@ -112,8 +112,11 @@ type todayView struct {
 	OpenAges         []insight.AgeBucket
 	QuietWorkingDays int
 	StuckAfter       time.Duration
-	RepoCount        int
-	BucketDays       int
+	// StuckCount counts Stuck as insight.CountStuck does, so it can be lower
+	// than the rows Stuck lists.
+	StuckCount int
+	RepoCount  int
+	BucketDays int
 }
 
 type contributorsView struct {
