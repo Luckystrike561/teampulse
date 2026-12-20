@@ -1,5 +1,7 @@
 # teampulse
 
+Project site: <https://luckystrike561.github.io/teampulse/>
+
 A small web app that watches the GitHub pull requests of your repositories and answers three questions every morning:
 
 - **Who should I check in with?** People with no pull request, review, comment or commit for N working days.
