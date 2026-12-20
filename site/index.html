@@ -45,7 +45,7 @@
       </div>
 
       <figure class="mock-figure">
-        <div class="mock" role="img" aria-label="Illustration of the teampulse Today page with invented data: 14 open pull requests, 5 waiting for review, 3 stuck, 37 merged, a 19 hour median cycle time, a list of stuck pull requests in acme/rocket with their blockers, two people to check in with, and a throughput chart of pull requests opened and merged per day.">
+        <div class="mock" role="img" aria-label="Illustration of the teampulse Today page with invented data: 14 open pull requests, 5 waiting for review, 3 stuck, 37 merged, a 19 hour median cycle time, the stuck pull requests of acme/rocket and acme/launchpad with their blockers, two people to check in with, and a throughput chart of pull requests opened and merged per day.">
           <div class="mock-chrome" aria-hidden="true">
             <span class="mock-dots"><i></i><i></i><i></i></span>
             <span class="mock-url">localhost:8080</span>
@@ -65,7 +65,8 @@
               </span>
               <span class="app-topbar-end">
                 <span class="picker">All repositories (3)</span>
-                <span class="sync-state"><span class="dot"></span>Synced 4 min ago</span>
+                <span class="sync-state"><span class="dot"></span>Synced 09:12</span>
+                <span class="mock-button">Sync now</span>
               </span>
             </div>
             <div class="app-page">
@@ -80,10 +81,10 @@
                 <div class="stat"><div class="stat-label">Open pull requests</div><div class="stat-value">14</div></div>
                 <div class="stat warn"><div class="stat-label">Waiting for review</div><div class="stat-value">5</div><div class="stat-hint">reviewers requested</div></div>
                 <div class="stat bad"><div class="stat-label">Stuck</div><div class="stat-value">3</div><div class="stat-hint">same blocker for 1d+</div></div>
-                <div class="stat good"><div class="stat-label">Merged</div><div class="stat-value">37</div><div class="stat-hint">+6 vs previous 30 days</div></div>
+                <div class="stat good"><div class="stat-label">Merged</div><div class="stat-value">37</div><div class="stat-hint">last 30 days, +6</div></div>
                 <div class="stat"><div class="stat-label">Cycle time</div><div class="stat-value">19h</div><div class="stat-hint">median, opening to merge</div></div>
-                <div class="stat"><div class="stat-label">First review</div><div class="stat-value">3.4h</div><div class="stat-hint">median wait for a reviewer</div></div>
-                <div class="stat"><div class="stat-label">Reviews</div><div class="stat-value">96</div><div class="stat-hint">+11 vs previous 30 days</div></div>
+                <div class="stat"><div class="stat-label">First review</div><div class="stat-value">3h</div><div class="stat-hint">median wait for a reviewer</div></div>
+                <div class="stat"><div class="stat-label">Reviews</div><div class="stat-value">96</div><div class="stat-hint">last 30 days, +11</div></div>
                 <div class="stat"><div class="stat-label">Active contributors</div><div class="stat-value">9</div><div class="stat-hint">last 30 days</div></div>
               </div>
               <div class="columns">
@@ -123,7 +124,7 @@
                       <span class="avatar tone-4">DE</span>
                       <span class="row-main">
                         <span class="row-title">dee</span>
-                        <span class="row-meta"><span>last seen 5 days ago</span><span class="warn">2 reviews waiting on them</span></span>
+                        <span class="row-meta"><span>last seen 5d ago</span><span class="warn">2 reviews waiting on them</span></span>
                       </span>
                       <span class="row-side"><span class="badge bad">4d quiet</span></span>
                     </li>
@@ -131,7 +132,7 @@
                       <span class="avatar tone-5">EV</span>
                       <span class="row-main">
                         <span class="row-title">eve</span>
-                        <span class="row-meta"><span>last seen 4 days ago</span></span>
+                        <span class="row-meta"><span>last seen 4d 2h ago</span></span>
                       </span>
                       <span class="row-side"><span class="badge bad">3d quiet</span></span>
                     </li>
