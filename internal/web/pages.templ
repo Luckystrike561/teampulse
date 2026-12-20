@@ -15,9 +15,9 @@ templ layout(meta pageMeta) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<meta name="color-scheme" content="dark"/>
 			<title>{ meta.Title } · teampulse</title>
-			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>
-			<link rel="stylesheet" href="/static/style.css"/>
-			<script src="/static/htmx.min.js"></script>
+			<link rel="icon" href={ meta.Assets.URL("favicon.svg") } type="image/svg+xml"/>
+			<link rel="stylesheet" href={ meta.Assets.URL("style.css") }/>
+			<script src={ meta.Assets.URL("htmx.min.js") }></script>
 		</head>
 		<body hx-boost="true">
 			<header class="topbar">
