@@ -3,7 +3,7 @@
 A small web app that watches the GitHub pull requests of your repositories and answers three questions every morning:
 
 - **Who should I check in with?** People with no pull request, review, comment or commit for N working days.
-- **What is stuck, and on whom?** Open pull requests waiting on the same thing for too long, with the reason: no reviewer, waiting for review, CI failing, changes requested, approved but not merged.
+- **What is stuck, and on whom?** Open pull requests waiting on the same thing for too long, with the reason: review not requested, waiting for review, CI failing, changes requested, approved but not merged. A pull request nobody was asked to review stays in the list but is not counted as stuck, since asking is its author's next step.
 - **How does each person work?** A ranking of every contributor per metric over 7, 30 or 90 days with the change since the window before, and a page per person comparing their speed, quality, reviews and workload with the median, so good workflows can be shared and slowdowns caught early.
 - **Who reviews whom?** Reviewer and author pairs, and a bus factor per repository, to spot knowledge silos.
 

@@ -177,6 +177,7 @@ func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stats := insight.ListPersonStats(p.PullRequests, s.settings.Members, p.Since, p.Now)
+	stuck := insight.ListStuck(p.PullRequests, p.Now, s.settings.StuckAfter)
 	bucketDays := insight.BucketDaysFor(f.WindowDays)
 	s.render(w, r, todayPage(s.meta("Today", navToday, r, p), todayView{
 		Now:              p.Now,
@@ -190,7 +191,8 @@ func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
 		QuietWorkingDays: s.settings.QuietWorkingDays,
 		StuckAfter:       s.settings.StuckAfter,
 		CheckIns:         insight.ListCheckIns(stats, p.PullRequests, p.Since, p.Now, s.settings.QuietWorkingDays),
-		Stuck:            insight.ListStuck(p.PullRequests, p.Now, s.settings.StuckAfter),
+		Stuck:            stuck,
+		StuckCount:       insight.CountStuck(stuck),
 		RepoCount:        len(p.Repos),
 		BucketDays:       bucketDays,
 	}))

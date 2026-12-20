@@ -102,6 +102,8 @@ type todayView struct {
 	Now      time.Time
 	Filter   filter
 	CheckIns []insight.CheckIn
+	// Stuck lists every stuck pull request. StuckCount leaves out those
+	// nobody was asked to review, as insight.CountStuck does.
 	Stuck    []insight.StuckPullRequest
 	Overview insight.Overview
 	// Previous is the overview of the window before, for trends.
@@ -112,6 +114,7 @@ type todayView struct {
 	OpenAges         []insight.AgeBucket
 	QuietWorkingDays int
 	StuckAfter       time.Duration
+	StuckCount       int
 	RepoCount        int
 	BucketDays       int
 }

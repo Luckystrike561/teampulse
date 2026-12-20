@@ -295,7 +295,7 @@ templ todayPage(meta pageMeta, view todayView) {
 		<div class="stats">
 			@stat("Open pull requests", strconv.Itoa(view.Overview.Open), "", toneNeutral)
 			@stat("Waiting for review", strconv.Itoa(view.Overview.AwaitingReview), "reviewers requested", toneIf(view.Overview.AwaitingReview > 0, toneWarn))
-			@stat("Stuck", strconv.Itoa(len(view.Stuck)), "same blocker for "+formatDuration(view.StuckAfter)+"+", toneIf(len(view.Stuck) > 0, toneBad))
+			@stat("Stuck", strconv.Itoa(view.StuckCount), "same blocker for "+formatDuration(view.StuckAfter)+"+", toneIf(view.StuckCount > 0, toneBad))
 			@stat("Merged", strconv.Itoa(view.Overview.Merged), windowTrendHint(view.Filter.WindowDays, view.Overview.Merged, view.Previous.Merged), toneGood)
 			@stat("Cycle time", formatMedian(view.Overview.MedianCycle), "median, opening to merge", toneNeutral)
 			@stat("First review", formatMedian(view.Overview.MedianFirstReviewWait), "median wait for a reviewer", toneNeutral)

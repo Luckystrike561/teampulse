@@ -195,3 +195,67 @@ func TestListStuck(t *testing.T) {
 
 	assert.Equal(t, []int{2, 1}, numbers)
 }
+
+func TestBlockerKind_String(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		kind BlockerKind
+		want string
+	}{
+		{kind: BlockerKindDraft, want: "draft"},
+		{kind: BlockerKindNoReviewer, want: "review not requested"},
+		{kind: BlockerKindAwaitingReview, want: "waiting for review"},
+		{kind: BlockerKindChecksFailing, want: "CI failing"},
+		{kind: BlockerKindAwaitingAuthor, want: "changes requested, waiting on author"},
+		{kind: BlockerKindAwaitingMerge, want: "approved, not merged"},
+		{kind: BlockerKindUnspecified, want: "unknown"},
+	}
+	for _, c := range cases {
+		t.Run(c.want, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.want, c.kind.String())
+		})
+	}
+}
+
+func TestCountStuck(t *testing.T) {
+	t.Parallel()
+
+	stuckOn := func(kind BlockerKind) StuckPullRequest {
+		return StuckPullRequest{Blocker: Blocker{Kind: kind}}
+	}
+
+	cases := []struct {
+		name  string
+		stuck []StuckPullRequest
+		want  int
+	}{
+		{name: "Success nothing stuck", want: 0},
+		{
+			name:  "Success review not requested is left out",
+			stuck: []StuckPullRequest{stuckOn(BlockerKindNoReviewer), stuckOn(BlockerKindNoReviewer)},
+			want:  0,
+		},
+		{
+			name: "Success every other blocker counts",
+			stuck: []StuckPullRequest{
+				stuckOn(BlockerKindAwaitingReview),
+				stuckOn(BlockerKindNoReviewer),
+				stuckOn(BlockerKindChecksFailing),
+				stuckOn(BlockerKindAwaitingAuthor),
+				stuckOn(BlockerKindNoReviewer),
+				stuckOn(BlockerKindAwaitingMerge),
+			},
+			want: 4,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, c.want, CountStuck(c.stuck))
+		})
+	}
+}
