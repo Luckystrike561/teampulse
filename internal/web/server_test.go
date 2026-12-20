@@ -113,8 +113,6 @@ func TestServer_pagesReferenceFingerprintedStaticFiles(t *testing.T) {
 
 	recorder := request(t, "/")
 	require.Equal(t, http.StatusOK, recorder.Code)
-	assert.Equal(t, "no-cache", recorder.Header().Get("Cache-Control"))
-	assert.NotRegexp(t, `"/static/[^"?]*"`, recorder.Body.String(), "a static file referenced without fingerprint")
 
 	for _, name := range []string{"favicon.svg", "style.css", "htmx.min.js"} {
 		content, err := static.ReadFile("static/" + name)
@@ -128,5 +126,21 @@ func TestServer_pagesReferenceFingerprintedStaticFiles(t *testing.T) {
 		assert.Equal(t, "public, max-age=31536000, immutable", asset.Header().Get("Cache-Control"))
 		assert.Equal(t, `"`+fingerprint(content)+`"`, asset.Header().Get("ETag"))
 		assert.Equal(t, content, asset.Body.Bytes())
+	}
+}
+
+func TestServer_pagesRevalidate(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{"/", "/contributors", "/repos", "/people/ann", "/sync"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+
+			recorder := request(t, path)
+
+			require.Equal(t, http.StatusOK, recorder.Code)
+			assert.Equal(t, "no-cache", recorder.Header().Get("Cache-Control"))
+			assert.NotRegexp(t, `"/static/[^"?]*"`, recorder.Body.String(), "a static file referenced without fingerprint")
+		})
 	}
 }
