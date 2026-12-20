@@ -47,7 +47,7 @@ func newStaticAssets(fsys fs.FS) (*staticAssets, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("fingerprint static files: %w", err)
+		return nil, fmt.Errorf("couldn't fingerprint static files: %w", err)
 	}
 
 	return &staticAssets{files: http.FileServerFS(fsys), fingerprints: fingerprints}, nil
