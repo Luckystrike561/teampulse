@@ -332,7 +332,8 @@ a.chip:hover { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); }
 .page > .card + .card { margin-top: 1.25rem; }
 .page > .card + .columns { margin-top: 1.25rem; }
 
-.pr-ref { min-width: 0; color: var(--muted); font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, monospace; font-size: 12px; }
+.pr-ref { color: var(--muted); font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, monospace; font-size: 12px; }
+a.pr-ref { min-width: 0; }
 a.pr-ref:hover { color: var(--accent); }
 a.pr-ref > span { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
 
