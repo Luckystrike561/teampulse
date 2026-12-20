@@ -54,18 +54,24 @@ type Settings struct {
 type Server struct {
 	prs      PullRequestLister
 	syncer   Syncer
+	assets   *staticAssets
 	now      func() time.Time
 	settings Settings
 }
 
 // NewServer returns a server reading pull requests from prs.
-func NewServer(prs PullRequestLister, syncer Syncer, settings Settings) *Server {
-	return &Server{prs: prs, syncer: syncer, settings: settings, now: time.Now}
+func NewServer(prs PullRequestLister, syncer Syncer, settings Settings) (*Server, error) {
+	assets, err := newStaticAssets(static)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Server{prs: prs, syncer: syncer, assets: assets, settings: settings, now: time.Now}, nil
 }
 
 // Routes registers the pages on mux.
 func (s *Server) Routes(mux *http.ServeMux) {
-	mux.Handle("GET /static/", http.FileServerFS(static))
+	mux.Handle("GET /static/", s.assets)
 	mux.HandleFunc("GET /{$}", s.handleToday)
 	mux.HandleFunc("GET /contributors", s.handleContributors)
 	mux.HandleFunc("GET /repos", s.handleRepos)
@@ -74,7 +80,11 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /sync", s.handleSync)
 }
 
+// render sends component as a page browsers must revalidate, so a page
+// served after a deploy always names the static files' new fingerprints.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, component templ.Component) {
+	w.Header().Set("Cache-Control", cacheRevalidate)
+
 	if err := component.Render(r.Context(), w); err != nil {
 		slog.ErrorContext(r.Context(), "couldn't render page", "error", err, "path", r.URL.Path)
 	}
@@ -151,6 +161,7 @@ func (s *Server) meta(title, active string, r *http.Request, p page) pageMeta {
 		Filter:        p.Filter,
 		Sync:          s.syncView(),
 		HasRepoPicker: active != navRepos,
+		Assets:        s.assets,
 	}
 }
 

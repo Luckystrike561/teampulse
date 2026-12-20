@@ -51,18 +51,34 @@ func stuckPullRequests() storedPullRequests {
 	}
 }
 
-func get(t *testing.T, path string) string {
+func newTestServer(t *testing.T) *Server {
 	t.Helper()
 
-	server := NewServer(stuckPullRequests(), idleSyncer{},
+	server, err := NewServer(stuckPullRequests(), idleSyncer{},
 		Settings{Location: time.UTC, QuietWorkingDays: 3, StuckAfter: 24 * time.Hour})
+	require.NoError(t, err)
+
 	server.now = func() time.Time { return now }
 
+	return server
+}
+
+func request(t *testing.T, path string) *httptest.ResponseRecorder {
+	t.Helper()
+
 	mux := http.NewServeMux()
-	server.Routes(mux)
+	newTestServer(t).Routes(mux)
 
 	recorder := httptest.NewRecorder()
 	mux.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+
+	return recorder
+}
+
+func get(t *testing.T, path string) string {
+	t.Helper()
+
+	recorder := request(t, path)
 	require.Equal(t, http.StatusOK, recorder.Code)
 
 	return recorder.Body.String()
@@ -90,4 +106,26 @@ func TestServer_handleRepos(t *testing.T) {
 	t.Parallel()
 
 	assert.Contains(t, get(t, "/repos"), `<dt>Stuck</dt><dd class="bad">1</dd>`)
+}
+
+func TestServer_pagesReferenceFingerprintedStaticFiles(t *testing.T) {
+	t.Parallel()
+
+	recorder := request(t, "/")
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, "no-cache", recorder.Header().Get("Cache-Control"))
+
+	for _, name := range []string{"favicon.svg", "style.css", "htmx.min.js"} {
+		content, err := static.ReadFile("static/" + name)
+		require.NoError(t, err)
+
+		url := "/static/" + name + "?v=" + fingerprint(content)
+		assert.Contains(t, recorder.Body.String(), `="`+url+`"`)
+
+		asset := request(t, url)
+		require.Equal(t, http.StatusOK, asset.Code)
+		assert.Equal(t, "public, max-age=31536000, immutable", asset.Header().Get("Cache-Control"))
+		assert.Equal(t, `"`+fingerprint(content)+`"`, asset.Header().Get("ETag"))
+		assert.Equal(t, content, asset.Body.Bytes())
+	}
 }

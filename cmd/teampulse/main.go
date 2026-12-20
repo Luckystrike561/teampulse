@@ -68,13 +68,18 @@ func run() error {
 		collector.WithHistory(time.Duration(cfg.Sync.HistoryDays)*24*time.Hour))
 	go sync.Run(ctx, cfg.Sync.Interval)
 
-	mux := http.NewServeMux()
-	web.NewServer(db, sync, web.Settings{
+	server, err := web.NewServer(db, sync, web.Settings{
 		Location:         cfg.Team.Location,
 		Members:          cfg.Team.Members,
 		QuietWorkingDays: cfg.Team.QuietWorkingDays,
 		StuckAfter:       cfg.Team.StuckAfter,
-	}).Routes(mux)
+	})
+	if err != nil {
+		return err
+	}
+
+	mux := http.NewServeMux()
+	server.Routes(mux)
 
 	if cfg.Server.WebhookSecret != "" {
 		mux.Handle("POST /webhook", webhook.NewHandler(sync, cfg.Server.WebhookSecret))

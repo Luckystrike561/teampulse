@@ -77,6 +77,7 @@ type pageMeta struct {
 	Sync   syncView
 	// HasRepoPicker is false on pages that already list every repository.
 	HasRepoPicker bool
+	Assets        *staticAssets
 }
 
 type windowLink struct {
