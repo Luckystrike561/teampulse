@@ -146,7 +146,7 @@ templ blockerBadge(blocker insight.Blocker) {
 }
 
 templ prRef(stuck insight.StuckPullRequest) {
-	<a class="pr-ref" href={ templ.SafeURL(stuck.PullRequest.URL) } target="_blank" rel="noopener">{ stuck.PullRequest.Repo }#{ strconv.Itoa(stuck.PullRequest.Number) }</a>
+	<a class="pr-ref" href={ templ.SafeURL(stuck.PullRequest.URL) } title={ stuck.PullRequest.Repo + "#" + strconv.Itoa(stuck.PullRequest.Number) } target="_blank" rel="noopener"><span>{ repoOwnerOf(stuck.PullRequest.Repo) }</span><span>{ repoNameOf(stuck.PullRequest.Repo) }</span><span>#{ strconv.Itoa(stuck.PullRequest.Number) }</span></a>
 }
 
 templ waitingOn(logins []string, f filter) {
@@ -163,7 +163,7 @@ templ empty(message string) {
 }
 
 templ infoTip(text, hint string) {
-	<span class="info" tabindex="0" aria-label={ text }>
+	<span class="info-icon" tabindex="0" aria-label={ text }>
 		<span aria-hidden="true">i</span>
 		<span class="info-tip" role="tooltip">
 			{ text }

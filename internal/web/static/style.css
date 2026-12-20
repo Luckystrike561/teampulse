@@ -333,12 +333,15 @@ a.chip:hover { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); }
 .page > .card + .columns { margin-top: 1.25rem; }
 
 .pr-ref { color: var(--muted); font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, monospace; font-size: 12px; }
+a.pr-ref { min-width: 0; }
 a.pr-ref:hover { color: var(--accent); }
+a.pr-ref > span { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
 
 .rows { list-style: none; margin: 0 -0.5rem; padding: 0; }
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.85rem;
   padding: 0.7rem 0.5rem;
@@ -348,16 +351,17 @@ a.pr-ref:hover { color: var(--accent); }
 
 .row + .row { border-top: 1px solid var(--border); }
 .row:hover { background: var(--surface-raised); }
-.row-main { flex: 1; min-width: 0; }
+.row-main { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .row-title { display: block; overflow: hidden; color: var(--fg); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .row-title:hover { color: var(--accent); }
 .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-top: 0.15rem; color: var(--muted); font-size: 12.5px; }
 .row-meta a { color: var(--fg-soft); }
 .row-meta a:hover { color: var(--accent); }
-.row-meta .waiting { display: inline-flex; align-items: center; gap: 0.3rem; }
+.row-meta .waiting { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.row-meta .chip { white-space: normal; }
 .row-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.45rem; }
-.chip-group { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.2rem 0.15rem 0.55rem; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); }
-.row-side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.3rem; }
+.chip-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.15rem 0.2rem 0.15rem 0.55rem; border-radius: 0.85rem; box-shadow: inset 0 0 0 1px var(--border); }
+.row-side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.3rem; margin-left: auto; }
 .age { color: var(--fg-soft); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .table-wrap { overflow-x: auto; }
@@ -391,7 +395,7 @@ a.pr-ref:hover { color: var(--accent); }
 .table th.sorted, .table td.sorted { color: var(--fg); background: rgba(139, 156, 255, 0.05); }
 .table th.sorted { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 .th-inner { display: inline-flex; align-items: center; gap: 0.35rem; }
-.info {
+.info-icon {
   position: relative;
   display: inline-grid;
   place-items: center;
@@ -407,7 +411,7 @@ a.pr-ref:hover { color: var(--accent); }
   cursor: help;
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
-.info:hover, .info:focus-visible { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); outline: none; }
+.info-icon:hover, .info-icon:focus-visible { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); outline: none; }
 .info-tip {
   position: absolute;
   top: calc(100% + 8px);
@@ -428,7 +432,7 @@ a.pr-ref:hover { color: var(--accent); }
   text-align: left;
   white-space: normal;
 }
-.info:hover .info-tip, .info:focus-visible .info-tip { display: block; }
+.info-icon:hover .info-tip, .info-icon:focus-visible .info-tip { display: block; }
 .info-hint { display: block; margin-top: 0.35rem; color: var(--muted); font-size: 11.5px; }
 .table td.sorted { font-weight: 600; }
 .sort-arrow { margin-left: 0.2rem; }
@@ -529,8 +533,10 @@ a.pr-ref:hover { color: var(--accent); }
 .hero .page-actions { align-self: flex-start; }
 
 @media (max-width: 1000px) {
-  .columns, .columns.even { grid-template-columns: 1fr; }
+  .columns, .columns.even { grid-template-columns: minmax(0, 1fr); }
   .topbar-inner { flex-wrap: wrap; gap: 0.75rem; }
-  .topbar-end { margin-left: 0; width: 100%; justify-content: space-between; }
+  .topbar-end { flex-wrap: wrap; margin-left: 0; width: 100%; justify-content: space-between; }
+  .repo-picker { min-width: 0; }
+  .repo-picker select { min-width: 0; max-width: min(100%, 22rem); }
   .page-head { flex-direction: column; align-items: flex-start; }
 }
