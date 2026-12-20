@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>teampulse · team pull request insight</title>
+  <meta name="description" content="teampulse is a self-hosted web app that watches your team's GitHub pull requests: check-ins, stuck pull requests, rankings and habits. Built with Go, templ and htmx.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="teampulse · team pull request insight">
+  <meta property="og:description" content="Check-ins, stuck pull requests, rankings and habits for your team's GitHub repositories. Self-hosted, built with Go, templ and htmx.">
+  <meta property="og:url" content="https://luckystrike561.github.io/teampulse/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="#top">
+        <svg class="brand-mark" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path d="M2 12h4l2.5-6 4 12 3-9 2 3H22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+        <span>teampulse</span>
+      </a>
+      <nav class="site-nav" aria-label="Sections">
+        <a href="#answers">What it answers</a>
+        <a href="#how">How it works</a>
+        <a href="#run">Run it</a>
+        <a href="https://github.com/Luckystrike561/teampulse">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="hero-text">
+        <p class="eyebrow">teampulse</p>
+        <h1>Team pull request insight, every morning</h1>
+        <p class="lead">Check-ins, stuck pull requests, rankings and habits for the GitHub repositories your team works in. A small self-hosted web app built with Go, templ and htmx.</p>
+        <div class="actions">
+          <a class="button primary" href="#run">Run it</a>
+          <a class="button" href="https://github.com/Luckystrike561/teampulse#readme">Read the README</a>
+        </div>
+      </div>
+
+      <figure class="mock-figure">
+        <div class="mock" role="img" aria-label="Illustration of the teampulse Today page with invented data: 14 open pull requests, 5 waiting for review, 3 stuck, 37 merged, a 19 hour median cycle time, a list of stuck pull requests in acme/rocket with their blockers, two people to check in with, and a throughput chart of pull requests opened and merged per day.">
+          <div class="mock-chrome" aria-hidden="true">
+            <span class="mock-dots"><i></i><i></i><i></i></span>
+            <span class="mock-url">localhost:8080</span>
+          </div>
+          <div class="app">
+            <div class="app-topbar">
+              <span class="brand small-brand">
+                <svg class="brand-mark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path d="M2 12h4l2.5-6 4 12 3-9 2 3H22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+                <span>teampulse</span>
+              </span>
+              <span class="app-nav">
+                <span class="nav-link active">Today</span>
+                <span class="nav-link">Contributors</span>
+                <span class="nav-link">Repositories</span>
+              </span>
+              <span class="app-topbar-end">
+                <span class="picker">All repositories (3)</span>
+                <span class="sync-state"><span class="dot"></span>Synced 4 min ago</span>
+              </span>
+            </div>
+            <div class="app-page">
+              <div class="app-head">
+                <div>
+                  <div class="app-title">Today</div>
+                  <div class="muted">What needs attention across 3 repositories.</div>
+                </div>
+                <span class="segmented"><span>7d</span><span class="active">30d</span><span>90d</span></span>
+              </div>
+              <div class="stats">
+                <div class="stat"><div class="stat-label">Open pull requests</div><div class="stat-value">14</div></div>
+                <div class="stat warn"><div class="stat-label">Waiting for review</div><div class="stat-value">5</div><div class="stat-hint">reviewers requested</div></div>
+                <div class="stat bad"><div class="stat-label">Stuck</div><div class="stat-value">3</div><div class="stat-hint">same blocker for 1d+</div></div>
+                <div class="stat good"><div class="stat-label">Merged</div><div class="stat-value">37</div><div class="stat-hint">+6 vs previous 30 days</div></div>
+                <div class="stat"><div class="stat-label">Cycle time</div><div class="stat-value">19h</div><div class="stat-hint">median, opening to merge</div></div>
+                <div class="stat"><div class="stat-label">First review</div><div class="stat-value">3.4h</div><div class="stat-hint">median wait for a reviewer</div></div>
+                <div class="stat"><div class="stat-label">Reviews</div><div class="stat-value">96</div><div class="stat-hint">+11 vs previous 30 days</div></div>
+                <div class="stat"><div class="stat-label">Active contributors</div><div class="stat-value">9</div><div class="stat-hint">last 30 days</div></div>
+              </div>
+              <div class="columns">
+                <div class="card">
+                  <div class="card-title">Stuck pull requests</div>
+                  <ul class="rows">
+                    <li class="row">
+                      <span class="avatar tone-1">AN</span>
+                      <span class="row-main">
+                        <span class="row-title">Retry uploads when the launch window moves</span>
+                        <span class="row-meta"><span class="pr-ref">acme/rocket#412</span><span>by ann</span><span>waiting on <span class="chip">bob</span></span></span>
+                      </span>
+                      <span class="row-side"><span class="badge warn">waiting for review</span><span class="age">2d 4h</span></span>
+                    </li>
+                    <li class="row">
+                      <span class="avatar tone-2">CY</span>
+                      <span class="row-main">
+                        <span class="row-title">Split telemetry parser into stages</span>
+                        <span class="row-meta"><span class="pr-ref">acme/rocket#398</span><span>by cy</span></span>
+                      </span>
+                      <span class="row-side"><span class="badge bad">CI failing</span><span class="age">1d 7h</span></span>
+                    </li>
+                    <li class="row">
+                      <span class="avatar tone-3">SO</span>
+                      <span class="row-main">
+                        <span class="row-title">Fuel gauge rounds to the nearest litre</span>
+                        <span class="row-meta"><span class="pr-ref">acme/launchpad#57</span><span>by someone</span></span>
+                      </span>
+                      <span class="row-side"><span class="badge info">approved, not merged</span><span class="age">1d 2h</span></span>
+                    </li>
+                  </ul>
+                </div>
+                <div class="card">
+                  <div class="card-title">Check in with</div>
+                  <ul class="rows">
+                    <li class="row">
+                      <span class="avatar tone-4">DE</span>
+                      <span class="row-main">
+                        <span class="row-title">dee</span>
+                        <span class="row-meta"><span>last seen 5 days ago</span><span class="warn">2 reviews waiting on them</span></span>
+                      </span>
+                      <span class="row-side"><span class="badge bad">4d quiet</span></span>
+                    </li>
+                    <li class="row">
+                      <span class="avatar tone-5">EV</span>
+                      <span class="row-main">
+                        <span class="row-title">eve</span>
+                        <span class="row-meta"><span>last seen 4 days ago</span></span>
+                      </span>
+                      <span class="row-side"><span class="badge bad">3d quiet</span></span>
+                    </li>
+                  </ul>
+                  <div class="card-title throughput-title">Throughput <span class="legend"><span><i class="series-opened"></i>opened</span><span><i class="series-merged"></i>merged</span></span></div>
+                  <svg class="chart" viewBox="0 0 280 84" aria-hidden="true">
+                    <line class="chart-grid" x1="0" y1="80.5" x2="280" y2="80.5"></line>
+                    <line class="chart-grid" x1="0" y1="40.5" x2="280" y2="40.5"></line>
+                    <rect class="series-opened" x="3" y="50" width="6" height="30" rx="1.5"></rect>
+                    <rect class="series-merged" x="10" y="60" width="6" height="20" rx="1.5"></rect>
+                    <rect class="series-opened" x="23" y="30" width="6" height="50" rx="1.5"></rect>
+                    <rect class="series-merged" x="30" y="50" width="6" height="30" rx="1.5"></rect>
+                    <rect class="series-opened" x="43" y="40" width="6" height="40" rx="1.5"></rect>
+                    <rect class="series-merged" x="50" y="30" width="6" height="50" rx="1.5"></rect>
+                    <rect class="series-opened" x="63" y="20" width="6" height="60" rx="1.5"></rect>
+                    <rect class="series-merged" x="70" y="40" width="6" height="40" rx="1.5"></rect>
+                    <rect class="series-opened" x="83" y="60" width="6" height="20" rx="1.5"></rect>
+                    <rect class="series-merged" x="90" y="50" width="6" height="30" rx="1.5"></rect>
+                    <rect class="series-opened" x="103" y="70" width="6" height="10" rx="1.5"></rect>
+                    <rect class="series-merged" x="130" y="70" width="6" height="10" rx="1.5"></rect>
+                    <rect class="series-opened" x="143" y="40" width="6" height="40" rx="1.5"></rect>
+                    <rect class="series-merged" x="150" y="60" width="6" height="20" rx="1.5"></rect>
+                    <rect class="series-opened" x="163" y="10" width="6" height="70" rx="1.5"></rect>
+                    <rect class="series-merged" x="170" y="30" width="6" height="50" rx="1.5"></rect>
+                    <rect class="series-opened" x="183" y="30" width="6" height="50" rx="1.5"></rect>
+                    <rect class="series-merged" x="190" y="20" width="6" height="60" rx="1.5"></rect>
+                    <rect class="series-opened" x="203" y="20" width="6" height="60" rx="1.5"></rect>
+                    <rect class="series-merged" x="210" y="40" width="6" height="40" rx="1.5"></rect>
+                    <rect class="series-opened" x="223" y="50" width="6" height="30" rx="1.5"></rect>
+                    <rect class="series-merged" x="230" y="40" width="6" height="40" rx="1.5"></rect>
+                    <rect class="series-opened" x="243" y="70" width="6" height="10" rx="1.5"></rect>
+                    <rect class="series-merged" x="270" y="70" width="6" height="10" rx="1.5"></rect>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <figcaption>Illustration with invented data. <code>acme/rocket</code> and its team do not exist.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="answers" aria-labelledby="answers-title">
+      <h2 id="answers-title">What it answers</h2>
+      <p class="section-lead">Every page can be narrowed to one repository and to a window of 7, 30 or 90 days.</p>
+      <div class="grid four">
+        <article class="block">
+          <span class="block-tone bad" aria-hidden="true"></span>
+          <h3>Who is stuck, and on what</h3>
+          <p>Open pull requests waiting on the same blocker for longer than <code>team.stuck_after</code>, with the reason: waiting for review, CI failing, changes requested, approved but not merged. A pull request nobody was asked to review is listed but not counted as stuck.</p>
+        </article>
+        <article class="block">
+          <span class="block-tone warn" aria-hidden="true"></span>
+          <h3>Who is waiting for a review</h3>
+          <p>Pending reviewers on every open pull request, how long each review request has waited, and each reviewer's response time. Reviewer and author pairs and a bus factor per repository show the knowledge silos.</p>
+        </article>
+        <article class="block">
+          <span class="block-tone info" aria-hidden="true"></span>
+          <h3>Who has gone quiet</h3>
+          <p>People with no pull request, review, comment or commit for <code>team.quiet_working_days</code> working days, with their open pull requests and what each waits for. A prompt for a check-in, not a verdict: a quiet person may be busy elsewhere.</p>
+        </article>
+        <article class="block">
+          <span class="block-tone merged" aria-hidden="true"></span>
+          <h3>How the team is trending</h3>
+          <p>Open and merged pull requests, median cycle time and first review wait, reviews and active contributors, each with the change since the window before. A ranking per metric and a page per person compare habits with the team median.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="how" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <p class="section-lead">Data lives in SQLite, so pages never call GitHub.</p>
+      <ol class="flow" aria-label="Data flow">
+        <li><span class="flow-node">GitHub GraphQL<small>and signed webhooks</small></span></li>
+        <li><span class="flow-node">collector</span></li>
+        <li><span class="flow-node">SQLite<small>through sqlc</small></span></li>
+        <li><span class="flow-node">insight<small>phases, blockers, stats</small></span></li>
+        <li><span class="flow-node split"><span>web<small>templ + htmx</small></span><span>mcpserver<small>MCP tools</small></span></span></li>
+      </ol>
+      <div class="grid three">
+        <article class="block">
+          <h3>collector</h3>
+          <p>Searches the pull requests of your scope (<code>org:acme</code>, a list of repositories, or every repository the token reaches) one week at a time, with their timeline: review requests, reviews, comments, commits, merge and the CI state of the head commit. Later syncs resume where the previous one stopped.</p>
+        </article>
+        <article class="block">
+          <h3>Rate limit budget</h3>
+          <p>GitHub's GraphQL limit is shared by every token of your account. Each search first asks for a one-point count and only fetches when something changed. teampulse reads the budget GitHub reports and pauses once less than <code>github.rate_limit_reserve_percent</code> is left for your other tools.</p>
+        </article>
+        <article class="block">
+          <h3>SQLite through sqlc</h3>
+          <p>One database file with typed queries generated by sqlc. insight is pure Go over the stored pull requests: phases, blockers, per-person and per-repository stats, medians and check-ins.</p>
+        </article>
+        <article class="block">
+          <h3>Server-rendered pages</h3>
+          <p>templ components and htmx for the repository picker and <strong>Sync now</strong>. Charts are server-rendered SVG, so they need no JavaScript.</p>
+        </article>
+        <article class="block">
+          <h3>webhook</h3>
+          <p>Optional. A signed GitHub delivery about a pull request, a review, a comment or a check suite refetches that one pull request, so pages stay current between syncs.</p>
+        </article>
+        <article class="block">
+          <h3>mcpserver</h3>
+          <p>The same insight served to AI agents as Model Context Protocol tools at <code>/mcp</code>: overview, check-ins, stuck pull requests, rankings, one person's stats, review pairs, repositories and sync, optionally behind a bearer token.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="run" aria-labelledby="run-title">
+      <h2 id="run-title">Run it</h2>
+      <p class="section-lead">You need a GitHub token that can read the repositories, such as <code>gh auth token</code>. Open <code>http://localhost:8080</code> once it runs. The <a href="https://github.com/Luckystrike561/teampulse#readme">README</a> documents every setting.</p>
+      <div class="grid two">
+        <article class="block">
+          <h3>From source</h3>
+          <p>Go 1.27, nothing else to install.</p>
+<pre><code>export TEAMPULSE_GITHUB_TOKEN="$(gh auth token)"
+export TEAMPULSE_GITHUB_SCOPE="org:acme"
+go run ./cmd/teampulse</code></pre>
+        </article>
+        <article class="block">
+          <h3>With just</h3>
+          <p>The commands CI runs, as recipes. templ, sqlc and mockgen are Go tool dependencies.</p>
+<pre><code>just generate   # templ, sqlc and mocks
+just test       # go test -race ./...
+just lint       # golangci-lint
+just run        # falls back to `gh auth token`</code></pre>
+        </article>
+        <article class="block">
+          <h3>Container image</h3>
+          <p>Built for amd64 and arm64 on every push to <code>main</code>.</p>
+<pre><code>docker run -p 8080:8080 \
+  -v teampulse-data:/data \
+  -e TEAMPULSE_GITHUB_TOKEN="$(gh auth token)" \
+  -e TEAMPULSE_GITHUB_SCOPE="org:acme" \
+  ghcr.io/luckystrike561/teampulse:latest</code></pre>
+        </article>
+        <article class="block">
+          <h3>Configuration</h3>
+          <p>A YAML file passed with <code>-config</code>, or <code>TEAMPULSE_*</code> variables, which win. Start from <a href="https://github.com/Luckystrike561/teampulse/blob/main/teampulse.example.yaml"><code>teampulse.example.yaml</code></a>.</p>
+<pre><code>team:
+  quiet_working_days: 3
+  stuck_after: 24h
+  time_zone: Europe/Paris
+sync:
+  interval: 15m</code></pre>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <p>teampulse is self-hosted: it runs on your machine or server with your own token, and its data stays in your SQLite file.</p>
+      <p>No licence has been published yet. Source on <a href="https://github.com/Luckystrike561/teampulse">GitHub</a>.</p>
+    </div>
+  </footer>
+</body>
+</html>
