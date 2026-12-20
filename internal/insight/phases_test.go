@@ -200,19 +200,20 @@ func TestBlockerKind_String(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
+		name string
 		kind BlockerKind
 		want string
 	}{
-		{kind: BlockerKindDraft, want: "draft"},
-		{kind: BlockerKindNoReviewer, want: "review not requested"},
-		{kind: BlockerKindAwaitingReview, want: "waiting for review"},
-		{kind: BlockerKindChecksFailing, want: "CI failing"},
-		{kind: BlockerKindAwaitingAuthor, want: "changes requested, waiting on author"},
-		{kind: BlockerKindAwaitingMerge, want: "approved, not merged"},
-		{kind: BlockerKindUnspecified, want: "unknown"},
+		{name: "Success draft", kind: BlockerKindDraft, want: "draft"},
+		{name: "Success no reviewer", kind: BlockerKindNoReviewer, want: "review not requested"},
+		{name: "Success awaiting review", kind: BlockerKindAwaitingReview, want: "waiting for review"},
+		{name: "Success checks failing", kind: BlockerKindChecksFailing, want: "CI failing"},
+		{name: "Success awaiting author", kind: BlockerKindAwaitingAuthor, want: "changes requested, waiting on author"},
+		{name: "Success awaiting merge", kind: BlockerKindAwaitingMerge, want: "approved, not merged"},
+		{name: "Success unspecified", kind: BlockerKindUnspecified, want: "unknown"},
 	}
 	for _, c := range cases {
-		t.Run(c.want, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, c.want, c.kind.String())
