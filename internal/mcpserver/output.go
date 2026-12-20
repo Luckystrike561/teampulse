@@ -151,7 +151,7 @@ type repoStatsOutput struct {
 	Contributors     []contributionOutput `json:"contributors" jsonschema:"most actions first, bots left out"`
 	Open             int                  `json:"open"`
 	Merged           int                  `json:"merged"`
-	Stuck            int                  `json:"stuck"`
+	Stuck            int                  `json:"stuck" jsonschema:"stuck pull requests, review not requested left out"`
 	BusFactor        int                  `json:"bus_factor" jsonschema:"fewest people doing half the work"`
 }
 
