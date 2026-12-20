@@ -114,6 +114,7 @@ func TestServer_pagesReferenceFingerprintedStaticFiles(t *testing.T) {
 	recorder := request(t, "/")
 	require.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, "no-cache", recorder.Header().Get("Cache-Control"))
+	assert.NotRegexp(t, `"/static/[^"?]*"`, recorder.Body.String(), "a static file referenced without fingerprint")
 
 	for _, name := range []string{"favicon.svg", "style.css", "htmx.min.js"} {
 		content, err := static.ReadFile("static/" + name)
