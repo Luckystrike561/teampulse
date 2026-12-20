@@ -391,7 +391,7 @@ a.pr-ref:hover { color: var(--accent); }
 .table th.sorted, .table td.sorted { color: var(--fg); background: rgba(139, 156, 255, 0.05); }
 .table th.sorted { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
 .th-inner { display: inline-flex; align-items: center; gap: 0.35rem; }
-.info {
+.info-icon {
   position: relative;
   display: inline-grid;
   place-items: center;
@@ -407,7 +407,7 @@ a.pr-ref:hover { color: var(--accent); }
   cursor: help;
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
-.info:hover, .info:focus-visible { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); outline: none; }
+.info-icon:hover, .info-icon:focus-visible { color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); outline: none; }
 .info-tip {
   position: absolute;
   top: calc(100% + 8px);
@@ -428,7 +428,7 @@ a.pr-ref:hover { color: var(--accent); }
   text-align: left;
   white-space: normal;
 }
-.info:hover .info-tip, .info:focus-visible .info-tip { display: block; }
+.info-icon:hover .info-tip, .info-icon:focus-visible .info-tip { display: block; }
 .info-hint { display: block; margin-top: 0.35rem; color: var(--muted); font-size: 11.5px; }
 .table td.sorted { font-weight: 600; }
 .sort-arrow { margin-left: 0.2rem; }
