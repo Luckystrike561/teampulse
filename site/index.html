@@ -244,14 +244,14 @@
         <article class="block">
           <h3>From source</h3>
           <p>Go 1.27, nothing else to install.</p>
-<pre><code>export TEAMPULSE_GITHUB_TOKEN="$(gh auth token)"
+<pre tabindex="0"><code>export TEAMPULSE_GITHUB_TOKEN="$(gh auth token)"
 export TEAMPULSE_GITHUB_SCOPE="org:acme"
 go run ./cmd/teampulse</code></pre>
         </article>
         <article class="block">
           <h3>With just</h3>
           <p>The commands CI runs, as recipes. templ, sqlc and mockgen are Go tool dependencies.</p>
-<pre><code>just generate   # templ, sqlc and mocks
+<pre tabindex="0"><code>just generate   # templ, sqlc and mocks
 just test       # go test -race ./...
 just lint       # golangci-lint
 just run        # falls back to `gh auth token`</code></pre>
@@ -259,7 +259,7 @@ just run        # falls back to `gh auth token`</code></pre>
         <article class="block">
           <h3>Container image</h3>
           <p>Built for amd64 and arm64 on every push to <code>main</code>.</p>
-<pre><code>docker run -p 8080:8080 \
+<pre tabindex="0"><code>docker run -p 8080:8080 \
   -v teampulse-data:/data \
   -e TEAMPULSE_GITHUB_TOKEN="$(gh auth token)" \
   -e TEAMPULSE_GITHUB_SCOPE="org:acme" \
@@ -268,7 +268,7 @@ just run        # falls back to `gh auth token`</code></pre>
         <article class="block">
           <h3>Configuration</h3>
           <p>A YAML file passed with <code>-config</code>, or <code>TEAMPULSE_*</code> variables, which win. Start from <a href="https://github.com/Luckystrike561/teampulse/blob/main/teampulse.example.yaml"><code>teampulse.example.yaml</code></a>.</p>
-<pre><code>team:
+<pre tabindex="0"><code>team:
   quiet_working_days: 3
   stuck_after: 24h
   time_zone: Europe/Paris
