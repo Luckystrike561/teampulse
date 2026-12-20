@@ -358,6 +358,7 @@ a.pr-ref > span { display: inline-block; max-width: 100%; overflow: hidden; text
 .row-meta a { color: var(--fg-soft); }
 .row-meta a:hover { color: var(--accent); }
 .row-meta .waiting { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.row-meta .chip { white-space: normal; }
 .row-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.45rem; }
 .chip-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.15rem 0.2rem 0.15rem 0.55rem; border-radius: 0.85rem; box-shadow: inset 0 0 0 1px var(--border); }
 .row-side { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.3rem; margin-left: auto; }
