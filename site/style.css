@@ -332,6 +332,7 @@ pre code { color: var(--fg); font-size: inherit; }
 }
 
 @media (max-width: 640px) {
+  .site-header { position: static; }
   .site-nav { margin-left: 0; }
   .site-nav a { padding: 0.25rem 0.45rem; font-size: 13.5px; }
   main { padding: 0 1rem; }
