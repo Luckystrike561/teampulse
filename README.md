@@ -96,7 +96,7 @@ docker run -p 8080:8080 -v teampulse-data:/data \
   teampulse
 ```
 
-Prebuilt binaries for Linux (amd64 and arm64), macOS (arm64) and Windows (amd64) are on the [Releases page](https://github.com/Luckystrike561/teampulse/releases), with their checksums in `SHA256SUMS`. `teampulse -version` prints the version of a binary, or `teampulse dev` for one built without a version.
+Prebuilt binaries for Linux (amd64 and arm64), macOS (arm64) and Windows (amd64) are on the [Releases page](https://github.com/Luckystrike561/teampulse/releases), with their checksums in `SHA256SUMS`. On Linux and macOS, make the downloaded file executable with `chmod +x`. `teampulse -version` prints the version of a binary, or `teampulse dev` for one built without a version.
 
 ## Configuration
 
