@@ -78,6 +78,23 @@ func run() error {
 		collector.WithHistory(time.Duration(cfg.Sync.HistoryDays)*24*time.Hour))
 	go sync.Run(ctx, cfg.Sync.Interval)
 
+	mux, err := newMux(cfg, db, sync)
+	if err != nil {
+		return err
+	}
+
+	return serve(ctx, &http.Server{
+		Addr:              cfg.Server.ListenAddress,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	})
+}
+
+func versionLine(version string) string {
+	return "teampulse " + version
+}
+
+func newMux(cfg *config.Config, db *store.Store, sync *collector.Collector) (*http.ServeMux, error) {
 	server, err := web.NewServer(db, sync, web.Settings{
 		Location:         cfg.Team.Location,
 		Members:          cfg.Team.Members,
@@ -85,7 +102,7 @@ func run() error {
 		StuckAfter:       cfg.Team.StuckAfter,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	mux := http.NewServeMux()
@@ -97,15 +114,7 @@ func run() error {
 
 	mux.Handle("/mcp", mcpHandler(cfg, db, sync))
 
-	return serve(ctx, &http.Server{
-		Addr:              cfg.Server.ListenAddress,
-		Handler:           mux,
-		ReadHeaderTimeout: 10 * time.Second,
-	})
-}
-
-func versionLine(version string) string {
-	return "teampulse " + version
+	return mux, nil
 }
 
 func mcpHandler(cfg *config.Config, prs mcpserver.PullRequestLister, syncer mcpserver.Syncer) http.Handler {
