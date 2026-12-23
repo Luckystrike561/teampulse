@@ -26,6 +26,9 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
+// version is set at build time with -ldflags "-X main.version=v0.1.0".
+var version = "dev"
+
 func main() {
 	if err := run(); err != nil {
 		slog.Error("teampulse stopped", "error", err)
@@ -35,8 +38,15 @@ func main() {
 
 func run() error {
 	configPath := flag.String("config", "", "path to a YAML config file")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 
 	flag.Parse()
+
+	if *showVersion {
+		_, err := fmt.Fprintln(os.Stdout, versionLine(version))
+
+		return err
+	}
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
@@ -92,6 +102,10 @@ func run() error {
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	})
+}
+
+func versionLine(version string) string {
+	return "teampulse " + version
 }
 
 func mcpHandler(cfg *config.Config, prs mcpserver.PullRequestLister, syncer mcpserver.Syncer) http.Handler {
