@@ -96,6 +96,8 @@ docker run -p 8080:8080 -v teampulse-data:/data \
   teampulse
 ```
 
+Prebuilt binaries for Linux (amd64 and arm64), macOS (arm64) and Windows (amd64) are on the [Releases page](https://github.com/Luckystrike561/teampulse/releases), with their checksums in `SHA256SUMS`. On Linux and macOS, make the downloaded file executable with `chmod +x`. `teampulse -version` prints the version of a binary, or `teampulse dev` for one built without a version.
+
 ## Configuration
 
 Settings come from an optional YAML file (`-config teampulse.yaml`, see [teampulse.example.yaml](teampulse.example.yaml)) and `TEAMPULSE_*` environment variables, which win. Nested keys join with `_`: `team.quiet_working_days` is `TEAMPULSE_TEAM_QUIET_WORKING_DAYS`.

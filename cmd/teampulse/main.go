@@ -26,6 +26,9 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
+// version is set at build time with -ldflags "-X main.version=v0.1.0".
+var version = "dev"
+
 func main() {
 	if err := run(); err != nil {
 		slog.Error("teampulse stopped", "error", err)
@@ -35,8 +38,15 @@ func main() {
 
 func run() error {
 	configPath := flag.String("config", "", "path to a YAML config file")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 
 	flag.Parse()
+
+	if *showVersion {
+		_, err := fmt.Fprintln(os.Stdout, versionLine(version))
+
+		return err
+	}
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
@@ -68,6 +78,23 @@ func run() error {
 		collector.WithHistory(time.Duration(cfg.Sync.HistoryDays)*24*time.Hour))
 	go sync.Run(ctx, cfg.Sync.Interval)
 
+	mux, err := newMux(cfg, db, sync)
+	if err != nil {
+		return err
+	}
+
+	return serve(ctx, &http.Server{
+		Addr:              cfg.Server.ListenAddress,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	})
+}
+
+func versionLine(version string) string {
+	return "teampulse " + version
+}
+
+func newMux(cfg *config.Config, db *store.Store, sync *collector.Collector) (*http.ServeMux, error) {
 	server, err := web.NewServer(db, sync, web.Settings{
 		Location:         cfg.Team.Location,
 		Members:          cfg.Team.Members,
@@ -75,7 +102,7 @@ func run() error {
 		StuckAfter:       cfg.Team.StuckAfter,
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	mux := http.NewServeMux()
@@ -87,11 +114,7 @@ func run() error {
 
 	mux.Handle("/mcp", mcpHandler(cfg, db, sync))
 
-	return serve(ctx, &http.Server{
-		Addr:              cfg.Server.ListenAddress,
-		Handler:           mux,
-		ReadHeaderTimeout: 10 * time.Second,
-	})
+	return mux, nil
 }
 
 func mcpHandler(cfg *config.Config, prs mcpserver.PullRequestLister, syncer mcpserver.Syncer) http.Handler {
