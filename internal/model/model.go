@@ -9,6 +9,7 @@ const unspecifiedName = "unspecified"
 // PullRequestState is the lifecycle state GitHub reports for a pull request.
 type PullRequestState int
 
+// Lifecycle states of a pull request.
 const (
 	PullRequestStateUnspecified PullRequestState = iota
 	PullRequestStateOpen
@@ -44,6 +45,7 @@ func ParsePullRequestState(s string) PullRequestState {
 // CheckState is the combined CI state of a pull request's head commit.
 type CheckState int
 
+// Combined CI states of a head commit.
 const (
 	CheckStateUnspecified CheckState = iota
 	CheckStatePending
@@ -79,6 +81,7 @@ func ParseCheckState(s string) CheckState {
 // EventKind is what happened on a pull request at one point in time.
 type EventKind int
 
+// Events recorded on a pull request.
 const (
 	EventKindUnspecified EventKind = iota
 	// EventKindReadyForReview marks a draft as ready for review.
