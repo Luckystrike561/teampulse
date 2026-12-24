@@ -1,3 +1,4 @@
+// Package insight turns stored pull requests into check-ins, rankings and trends.
 package insight
 
 import (
