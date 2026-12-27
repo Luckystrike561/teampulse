@@ -348,6 +348,7 @@ func hasCommented(pr *model.PullRequest, login string) bool {
 // Column is a sortable column of the contributor ranking.
 type Column int
 
+// Columns the contributor ranking sorts by.
 const (
 	ColumnUnspecified Column = iota
 	ColumnMerged

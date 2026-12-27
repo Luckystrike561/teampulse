@@ -140,6 +140,7 @@ func mergeWait(pr *model.PullRequest) time.Duration {
 // BlockerKind is why an open pull request is not moving.
 type BlockerKind int
 
+// Reasons an open pull request is not moving.
 const (
 	BlockerKindUnspecified BlockerKind = iota
 	// BlockerKindDraft is still a draft.
