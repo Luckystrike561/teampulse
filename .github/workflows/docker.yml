@@ -15,8 +15,12 @@ permissions:
 env:
   IMAGE: ghcr.io/luckystrike561/teampulse
 jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
   build-and-push:
     name: Build and push image
+    needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

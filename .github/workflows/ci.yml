@@ -4,6 +4,7 @@ on:
     branches:
       - main
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -38,4 +39,4 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v8
         with:
-          version: latest
+          version: "v2.16.0"
