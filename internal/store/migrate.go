@@ -42,14 +42,14 @@ func applyMigration(ctx context.Context, conn *sql.DB, number int, statements st
 		return err
 	}
 
-	if err := applyMissingMigration(ctx, tx, number, statements); err != nil {
+	if err := applyUnlessRecorded(ctx, tx, number, statements); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
 
 	return tx.Commit()
 }
 
-func applyMissingMigration(ctx context.Context, tx *sql.Tx, number int, statements string) error {
+func applyUnlessRecorded(ctx context.Context, tx *sql.Tx, number int, statements string) error {
 	var applied int
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&applied); err != nil {
 		return err
