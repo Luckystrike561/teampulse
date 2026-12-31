@@ -5,7 +5,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"embed"
 	"errors"
 	"io/fs"
 	"time"
@@ -16,10 +15,10 @@ import (
 	"github.com/Luckystrike561/teampulse/internal/store/db"
 )
 
-const connectionPragmas = "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
-
-//go:embed migrations/*.up.sql
-var migrations embed.FS
+// Transactions take the write lock when they begin: one that reads before it
+// writes would otherwise fail when another process wrote in between.
+const connectionOptions = "?_txlock=immediate" +
+	"&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 
 // Store reads and writes pull requests.
 type Store struct {
@@ -27,10 +26,14 @@ type Store struct {
 	queries *db.Queries
 }
 
-// Open opens the SQLite database at path, creating it and its tables when
-// missing. The caller closes it.
+// Open opens the SQLite database at path, creating it when missing, and
+// applies the migrations it does not have yet. The caller closes it.
 func Open(ctx context.Context, path string) (*Store, error) {
-	conn, err := sql.Open("sqlite", "file:"+path+connectionPragmas)
+	return openWithMigrations(ctx, path, migrations)
+}
+
+func openWithMigrations(ctx context.Context, path string, migrations fs.FS) (*Store, error) {
+	conn, err := sql.Open("sqlite", "file:"+path+connectionOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -38,31 +41,11 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// concurrent writes into a queue instead of SQLITE_BUSY failures.
 	conn.SetMaxOpenConns(1)
 
-	if err := migrate(ctx, conn); err != nil {
+	if err := migrate(ctx, conn, migrations); err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
 
 	return &Store{conn: conn, queries: db.New(conn)}, nil
-}
-
-func migrate(ctx context.Context, conn *sql.DB) error {
-	files, err := fs.Glob(migrations, "migrations/*.up.sql")
-	if err != nil {
-		return err
-	}
-
-	for _, file := range files {
-		schema, err := migrations.ReadFile(file)
-		if err != nil {
-			return err
-		}
-
-		if _, err := conn.ExecContext(ctx, string(schema)); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 // Close closes the database.

@@ -164,6 +164,8 @@ templ, sqlc and mockgen are Go tool dependencies (`go tool templ`), so no separa
 
 The container image and the GitHub releases are published only after the tests, the lint and the generated code check pass on the same commit.
 
+To change the database schema, add the next numbered file to `internal/store/migrations`, such as `0002_add_labels.up.sql`. At each start, teampulse applies the migrations the database does not have yet, in order and each in its own transaction, and records the number of the last one in SQLite's `user_version`. A migration that fails is undone and stops the start with an error naming it. Foreign keys stay on while a migration runs, so dropping `pull_requests` would also delete the events and reviewers that reference it. Never edit a released migration: databases that already have it will not run it again.
+
 | Path | Role |
 |---|---|
 | `cmd/teampulse` | Wiring only, and the end-to-end tests |
