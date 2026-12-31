@@ -12,8 +12,12 @@ permissions:
 env:
   VERSION: ${{ github.ref_name }}
 jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
   binaries:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
