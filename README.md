@@ -159,7 +159,7 @@ just run        # uses `gh auth token` when TEAMPULSE_GITHUB_TOKEN is unset
 
 templ, sqlc and mockgen are Go tool dependencies (`go tool templ`), so no separate install is needed. Generated code (`*_templ.go`, `internal/store/db`, `*_mock.go`) is committed and CI checks it is current.
 
-The container image and the release binaries are built only after the tests, the lint and the generated code check pass on the same commit.
+The container image and the GitHub releases are published only after the tests, the lint and the generated code check pass on the same commit.
 
 | Path | Role |
 |---|---|
