@@ -153,7 +153,7 @@ claude mcp add --transport http teampulse http://localhost:8080/mcp --header "Au
 ```sh
 just generate   # templ, sqlc and mocks
 just test       # go test -race ./...
-just e2e        # go test -race -run '^TestEndToEnd' ./cmd/teampulse
+just e2e        # go test -race -count=1 -run '^TestEndToEnd' ./cmd/teampulse
 just lint       # golangci-lint
 just run        # uses `gh auth token` when TEAMPULSE_GITHUB_TOKEN is unset
 ```

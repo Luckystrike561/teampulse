@@ -101,7 +101,7 @@ func assertShowsOrchard(t *testing.T, server *teampulseServer) {
 			stuckRow + " waiting on fictional-birch " + stuckBlocker + " 3d ",
 		},
 		"/contributors": {
-			"1 fictional-birch 1 ", "fictional-maple", "fictional-cedar",
+			"1 fictional-birch 1 ", "2 fictional-cedar 0 ", "3 fictional-maple 0 ",
 			"fictional-maple reviewed fictional-birch 1 review",
 		},
 		"/repos": {
@@ -263,7 +263,9 @@ func newDatabasePath(t *testing.T) string {
 }
 
 // startTeampulse returns once the server answers, its first sync possibly
-// still running. The server stops with the test.
+// still running. The server runs in an empty directory and sees only the
+// settings below, so nothing from the developer's machine reaches it. It
+// stops with the test.
 func startTeampulse(t *testing.T, github *fakeGitHub, databasePath string) *teampulseServer {
 	t.Helper()
 
