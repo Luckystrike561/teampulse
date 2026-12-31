@@ -158,9 +158,9 @@ just lint       # golangci-lint
 just run        # uses `gh auth token` when TEAMPULSE_GITHUB_TOKEN is unset
 ```
 
-templ, sqlc and mockgen are Go tool dependencies (`go tool templ`), so no separate install is needed. Generated code (`*_templ.go`, `internal/store/db`, `*_mock.go`) is committed and CI checks it is current.
+The end-to-end tests start the real server on a temporary SQLite database, point it at a fake GitHub API and use it over HTTP: pages, **Sync now**, webhook and MCP. They need no secret, and no network once the Go modules are downloaded. `just test` and CI run them with the other tests.
 
-The end-to-end tests start the real server on an empty SQLite database, point it at a fake GitHub API and use it over HTTP: pages, **Sync now**, webhook and MCP. They need no secret, and no network once the Go modules are downloaded. `just test` and CI run them with the other tests.
+templ, sqlc and mockgen are Go tool dependencies (`go tool templ`), so no separate install is needed. Generated code (`*_templ.go`, `internal/store/db`, `*_mock.go`) is committed and CI checks it is current.
 
 | Path | Role |
 |---|---|
