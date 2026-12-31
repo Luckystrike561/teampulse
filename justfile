@@ -6,6 +6,9 @@ generate:
 test:
     go test -race ./...
 
+e2e:
+    go test -race -count=1 -run '^TestEndToEnd' ./cmd/teampulse
+
 lint:
     golangci-lint run ./...
 

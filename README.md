@@ -153,15 +153,18 @@ claude mcp add --transport http teampulse http://localhost:8080/mcp --header "Au
 ```sh
 just generate   # templ, sqlc and mocks
 just test       # go test -race ./...
+just e2e        # go test -race -run '^TestEndToEnd' ./cmd/teampulse
 just lint       # golangci-lint
 just run        # uses `gh auth token` when TEAMPULSE_GITHUB_TOKEN is unset
 ```
 
 templ, sqlc and mockgen are Go tool dependencies (`go tool templ`), so no separate install is needed. Generated code (`*_templ.go`, `internal/store/db`, `*_mock.go`) is committed and CI checks it is current.
 
+The end-to-end tests start the real server on an empty SQLite database, point it at a fake GitHub API and use it over HTTP: pages, **Sync now**, webhook and MCP. They need no secret, and no network once the Go modules are downloaded. `just test` and CI run them with the other tests.
+
 | Path | Role |
 |---|---|
-| `cmd/teampulse` | Wiring only |
+| `cmd/teampulse` | Wiring only, and the end-to-end tests |
 | `internal/config` | Viper config, defaults and validation |
 | `internal/github` | GraphQL client and mapping to the model |
 | `internal/collector` | Incremental sync and webhook refreshes |
