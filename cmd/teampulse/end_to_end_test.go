@@ -158,7 +158,7 @@ func TestEndToEnd_syncNow(t *testing.T) {
 	})
 	assertShowsOrchard(t, server)
 
-	status, body := send(t, server.newRequest(t.Context(), t, http.MethodPost, "/sync", ""))
+	status, body := send(t, server.newPost(t, "/sync", ""))
 	require.Equal(t, http.StatusOK, status)
 	assert.Contains(t, textOf(body), "Syncing…")
 
@@ -193,7 +193,7 @@ func TestEndToEnd_mcpToken(t *testing.T) {
 
 	server := startTeampulse(t, newFakeGitHub(t), newDatabasePath(t))
 	newCall := func() *http.Request {
-		call := server.newRequest(t.Context(), t, http.MethodPost, "/mcp",
+		call := server.newPost(t, "/mcp",
 			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_sync_status","arguments":{}}}`)
 		call.Header.Set("Accept", "application/json, text/event-stream")
 
@@ -241,7 +241,7 @@ func TestEndToEnd_githubError(t *testing.T) {
 		http.Error(w, "fictional outage", http.StatusBadGateway)
 	})
 
-	status, _ := send(t, server.newRequest(t.Context(), t, http.MethodPost, "/sync", ""))
+	status, _ := send(t, server.newPost(t, "/sync", ""))
 	require.Equal(t, http.StatusOK, status)
 
 	server.waitForText(t, "/", "Sync failed")
@@ -331,10 +331,10 @@ func (s *teampulseServer) stop(t *testing.T) {
 	assert.Equal(t, 0, s.command.ProcessState.ExitCode(), "exit code of teampulse")
 }
 
-func (s *teampulseServer) newRequest(
-	ctx context.Context, t require.TestingT, method, path, body string,
-) *http.Request {
-	request, err := http.NewRequestWithContext(ctx, method, s.url+path, strings.NewReader(body))
+func (s *teampulseServer) newPost(t *testing.T, path, body string) *http.Request {
+	t.Helper()
+
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.url+path, strings.NewReader(body))
 	require.NoError(t, err)
 	request.Header.Set("Content-Type", "application/json")
 
@@ -354,7 +354,10 @@ func send(t require.TestingT, request *http.Request) (int, string) {
 
 // getText returns the text a reader of the page sees, on one line.
 func (s *teampulseServer) getText(ctx context.Context, t require.TestingT, path string) string {
-	status, body := send(t, s.newRequest(ctx, t, http.MethodGet, path, ""))
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url+path, nil)
+	require.NoError(t, err)
+
+	status, body := send(t, request)
 	require.Equal(t, http.StatusOK, status, path)
 
 	return textOf(body)
@@ -383,7 +386,7 @@ func (s *teampulseServer) deliverWebhook(t *testing.T, secret, repo string, numb
 	signature := hmac.New(sha256.New, []byte(secret))
 	signature.Write([]byte(payload))
 
-	delivery := s.newRequest(t.Context(), t, http.MethodPost, "/webhook", payload)
+	delivery := s.newPost(t, "/webhook", payload)
 	delivery.Header.Set("X-Github-Event", "pull_request")
 	delivery.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(signature.Sum(nil)))
 
