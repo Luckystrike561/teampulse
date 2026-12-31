@@ -1,12 +1,10 @@
 package store
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -112,12 +110,12 @@ func listStrings(t *testing.T, path, query string) []string {
 func TestMigrations_AreNumberedFromOneWithoutGaps(t *testing.T) {
 	t.Parallel()
 
-	files, err := fs.Glob(migrations, "migrations/*")
+	files, err := os.ReadDir("migrations")
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
 
 	for i, file := range files {
-		assert.Regexp(t, fmt.Sprintf(`^%04d_\w+\.up\.sql$`, i+1), path.Base(file))
+		assert.Regexp(t, fmt.Sprintf(`^%04d_\w+\.up\.sql$`, i+1), file.Name())
 	}
 }
 
@@ -165,7 +163,7 @@ func TestOpen_CreatesTheSchemaOfV011(t *testing.T) {
 func TestOpen_MigratesV011Database(t *testing.T) {
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	created := time.Date(2026, time.October, 5, 9, 0, 0, 0, time.UTC)
 	merged := created.Add(time.Hour)
 	want := []*model.PullRequest{
@@ -214,7 +212,7 @@ func TestOpen_FailedMigration(t *testing.T) {
 	path := createV011Database(t)
 	before := listSchema(t, path)
 	broken := migrationsWith(t, map[string]string{
-		secondMigration: addLabels + "CREATE TABLE labels (name TEXT); INSERT INTO missing VALUES (1);",
+		secondMigration: addLabels + "DELETE FROM sync_states; INSERT INTO missing VALUES (1);",
 		thirdMigration:  addMilestone,
 	})
 
@@ -222,6 +220,7 @@ func TestOpen_FailedMigration(t *testing.T) {
 
 	require.ErrorContains(t, err, secondMigration)
 	assert.Equal(t, before, listSchema(t, path))
+	assert.Equal(t, []string{"org:acme"}, listStrings(t, path, "SELECT scope FROM sync_states"))
 
 	openAndClose(t, path, migrationsWith(t, map[string]string{
 		secondMigration: addLabels,
