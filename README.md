@@ -159,6 +159,8 @@ just run        # uses `gh auth token` when TEAMPULSE_GITHUB_TOKEN is unset
 
 templ, sqlc and mockgen are Go tool dependencies (`go tool templ`), so no separate install is needed. Generated code (`*_templ.go`, `internal/store/db`, `*_mock.go`) is committed and CI checks it is current.
 
+To change the database schema, add the next numbered file to `internal/store/migrations`, such as `0002_add_labels.up.sql`. At each start, teampulse applies the migrations the database does not have yet, in order and each in its own transaction, and records the number of the last one in SQLite's `user_version`. Never edit a released migration: databases that already have it will not run it again.
+
 | Path | Role |
 |---|---|
 | `cmd/teampulse` | Wiring only |
