@@ -15,6 +15,12 @@ JOIN pull_requests p ON p.id = r.pull_request_id
 WHERE p.state = 'open'
 ORDER BY r.pull_request_id, r.login;
 
+-- name: ListOpenPullRequestsMissingReviewedCode :many
+SELECT DISTINCT p.repo, p.number FROM pull_requests p
+JOIN pull_request_events e ON e.pull_request_id = p.id
+WHERE p.state = 'open' AND e.kind = 'reviewed' AND e.reviewed_code = 'unspecified'
+ORDER BY p.repo, p.number;
+
 -- name: UpsertPullRequest :exec
 INSERT INTO pull_requests (
     id, repo, number, title, url, author, state, checks, is_draft,
@@ -45,8 +51,11 @@ ON CONFLICT (id) DO UPDATE SET
 DELETE FROM pull_request_events WHERE pull_request_id = sqlc.arg(pull_request_id);
 
 -- name: CreatePullRequestEvent :exec
-INSERT INTO pull_request_events (pull_request_id, position, at, kind, actor, subject)
-VALUES (sqlc.arg(pull_request_id), sqlc.arg(position), sqlc.arg(at), sqlc.arg(kind), sqlc.arg(actor), sqlc.arg(subject));
+INSERT INTO pull_request_events (pull_request_id, position, at, kind, actor, subject, reviewed_code)
+VALUES (
+    sqlc.arg(pull_request_id), sqlc.arg(position), sqlc.arg(at), sqlc.arg(kind),
+    sqlc.arg(actor), sqlc.arg(subject), sqlc.arg(reviewed_code)
+);
 
 -- name: DeletePullRequestReviewers :exec
 DELETE FROM pull_request_reviewers WHERE pull_request_id = sqlc.arg(pull_request_id);

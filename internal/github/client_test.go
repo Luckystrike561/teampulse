@@ -92,6 +92,7 @@ func TestClient_ListPullRequests(t *testing.T) {
 			{
 				At: parseTime(t, "2026-10-05T15:00:00Z"), Kind: model.EventKindReviewed,
 				Actor: "copilot-pull-request-reviewer[bot]", Subject: model.ReviewVerdictCommented,
+				ReviewedCode: model.ReviewedCodeCurrent,
 			},
 			{
 				At: parseTime(t, "2026-10-05T15:00:00Z"), Kind: model.EventKindReviewComment,
@@ -99,6 +100,59 @@ func TestClient_ListPullRequests(t *testing.T) {
 			},
 		},
 	}, prs[0])
+}
+
+func TestClient_GetPullRequest_reviews(t *testing.T) {
+	t.Parallel()
+
+	submitted := parseTime(t, "2026-10-05T15:00:00Z")
+
+	cases := []struct {
+		name   string
+		review string
+		want   model.Event
+	}{
+		{
+			name:   "Success review of the head commit",
+			review: `"state":"CHANGES_REQUESTED","commit":{"oid":"head"}`,
+			want:   model.Event{Subject: model.ReviewVerdictChangesRequested, ReviewedCode: model.ReviewedCodeCurrent},
+		},
+		{
+			name:   "Success review of a commit replaced since",
+			review: `"state":"CHANGES_REQUESTED","commit":{"oid":"replaced"}`,
+			want:   model.Event{Subject: model.ReviewVerdictChangesRequested, ReviewedCode: model.ReviewedCodeOutdated},
+		},
+		{
+			name:   "Success review of a commit GitHub no longer has",
+			review: `"state":"CHANGES_REQUESTED","commit":null`,
+			want:   model.Event{Subject: model.ReviewVerdictChangesRequested, ReviewedCode: model.ReviewedCodeOutdated},
+		},
+		{
+			name:   "Success dismissed review",
+			review: `"state":"DISMISSED","commit":{"oid":"head"}`,
+			want:   model.Event{Subject: model.ReviewVerdictDismissed, ReviewedCode: model.ReviewedCodeCurrent},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"data":{"repository":{"pullRequest":{"headRefOid":"head","timelineItems":{"nodes":[
+					{"__typename":"PullRequestReview","submittedAt":"2026-10-05T15:00:00Z",
+					 "author":{"__typename":"User","login":"bob"},` + c.review + `}]}}}}}`))
+			}))
+			defer server.Close()
+
+			pr, err := NewClient("token", WithEndpoint(server.URL)).GetPullRequest(t.Context(), "acme/api", 1)
+
+			require.NoError(t, err)
+
+			want := c.want
+			want.Kind, want.At, want.Actor = model.EventKindReviewed, submitted, "bob"
+			assert.Equal(t, []model.Event{want}, pr.Events)
+		})
+	}
 }
 
 func TestClient_ListPullRequests_errors(t *testing.T) {

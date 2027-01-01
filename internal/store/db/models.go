@@ -31,6 +31,7 @@ type PullRequestEvent struct {
 	Kind          string
 	Actor         string
 	Subject       string
+	ReviewedCode  string
 }
 
 type PullRequestReviewer struct {

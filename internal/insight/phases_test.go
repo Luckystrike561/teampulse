@@ -19,6 +19,13 @@ func event(hours int, kind model.EventKind, actor, subject string) model.Event {
 	return model.Event{At: hoursAfter(monday, hours), Kind: kind, Actor: actor, Subject: subject}
 }
 
+func review(hours int, actor, verdict string, code model.ReviewedCode) model.Event {
+	reviewed := event(hours, model.EventKindReviewed, actor, verdict)
+	reviewed.ReviewedCode = code
+
+	return reviewed
+}
+
 func TestPhasesOf(t *testing.T) {
 	t.Parallel()
 
@@ -131,7 +138,7 @@ func TestBlockerOf(t *testing.T) {
 				Author: "ann", CreatedAt: monday, ReadyAt: monday, PendingReviewers: []string{"cy"},
 				Events: []model.Event{
 					event(1, model.EventKindCommit, "ann", ""),
-					event(5, model.EventKindReviewed, "bob", model.ReviewVerdictChangesRequested),
+					review(5, "bob", model.ReviewVerdictChangesRequested, model.ReviewedCodeCurrent),
 				},
 			},
 			want: Blocker{Kind: BlockerKindAwaitingAuthor, Waiting: []string{"ann"}, Since: hoursAfter(monday, 5)},
@@ -141,7 +148,7 @@ func TestBlockerOf(t *testing.T) {
 			pr: &model.PullRequest{
 				Author: "ann", CreatedAt: monday, ReadyAt: monday, PendingReviewers: []string{"bob"},
 				Events: []model.Event{
-					event(5, model.EventKindReviewed, "bob", model.ReviewVerdictChangesRequested),
+					review(5, "bob", model.ReviewVerdictChangesRequested, model.ReviewedCodeOutdated),
 					event(7, model.EventKindCommit, "ann", ""),
 					event(8, model.EventKindReviewRequested, "ann", "bob"),
 				},
@@ -152,9 +159,62 @@ func TestBlockerOf(t *testing.T) {
 			name: "Success approval after last push waits for merge",
 			pr: &model.PullRequest{
 				Author: "ann", CreatedAt: monday, ReadyAt: monday,
-				Events: []model.Event{event(4, model.EventKindReviewed, "bob", model.ReviewVerdictApproved)},
+				Events: []model.Event{review(4, "bob", model.ReviewVerdictApproved, model.ReviewedCodeCurrent)},
 			},
 			want: Blocker{Kind: BlockerKindAwaitingMerge, Waiting: []string{"ann"}, Since: hoursAfter(monday, 4)},
+		},
+		{
+			name: "Success dismissed approval does not bring back the request it replaced",
+			pr: &model.PullRequest{
+				Author: "ann", CreatedAt: monday, ReadyAt: monday,
+				Events: []model.Event{
+					review(3, "bob", model.ReviewVerdictChangesRequested, model.ReviewedCodeCurrent),
+					review(4, "bob", model.ReviewVerdictDismissed, model.ReviewedCodeCurrent),
+				},
+			},
+			want: Blocker{Kind: BlockerKindNoReviewer, Waiting: []string{"ann"}, Since: monday},
+		},
+		{
+			name: "Success comment on a renewed request keeps the change request",
+			pr: &model.PullRequest{
+				Author: "ann", CreatedAt: monday, ReadyAt: monday,
+				Events: []model.Event{
+					review(3, "bob", model.ReviewVerdictChangesRequested, model.ReviewedCodeCurrent),
+					event(4, model.EventKindReviewRequested, "ann", "bob"),
+					review(5, "bob", model.ReviewVerdictCommented, model.ReviewedCodeCurrent),
+				},
+			},
+			want: Blocker{Kind: BlockerKindAwaitingAuthor, Waiting: []string{"ann"}, Since: hoursAfter(monday, 3)},
+		},
+		{
+			name: "Success amend after an approval needs a new review",
+			pr: &model.PullRequest{
+				Author: "ann", CreatedAt: monday, ReadyAt: monday,
+				Events: []model.Event{review(4, "cy", model.ReviewVerdictApproved, model.ReviewedCodeOutdated)},
+			},
+			want: Blocker{Kind: BlockerKindNoReviewer, Waiting: []string{"ann"}, Since: hoursAfter(monday, 4)},
+		},
+		{
+			name: "Success verdict stored before the upgrade names nobody",
+			pr: &model.PullRequest{
+				Author: "ann", CreatedAt: monday, ReadyAt: monday,
+				Events: []model.Event{
+					event(1, model.EventKindCommit, "ann", ""),
+					event(4, model.EventKindReviewed, "bob", model.ReviewVerdictChangesRequested),
+				},
+			},
+			want: Blocker{Kind: BlockerKindUnspecified, Waiting: []string{}, Since: hoursAfter(monday, 4)},
+		},
+		{
+			name: "Success verdict stored before the upgrade with a newer commit is outdated",
+			pr: &model.PullRequest{
+				Author: "ann", CreatedAt: monday, ReadyAt: monday, PendingReviewers: []string{"cy"},
+				Events: []model.Event{
+					event(4, model.EventKindReviewed, "bob", model.ReviewVerdictChangesRequested),
+					event(6, model.EventKindCommit, "ann", ""),
+				},
+			},
+			want: Blocker{Kind: BlockerKindAwaitingReview, Waiting: []string{"cy"}, Since: hoursAfter(monday, 6)},
 		},
 		{
 			name: "Success nobody asked to review",

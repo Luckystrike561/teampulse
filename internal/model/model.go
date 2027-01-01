@@ -133,11 +133,52 @@ func ParseEventKind(s string) EventKind {
 	return EventKindUnspecified
 }
 
+// ReviewedCode is whether a review was made on the code its pull request
+// still holds.
+type ReviewedCode int
+
+// Whether the code a review was made on is still the latest.
+const (
+	// ReviewedCodeUnspecified is any other event, or a review stored before
+	// teampulse read which commit it was made on.
+	ReviewedCodeUnspecified ReviewedCode = iota
+	// ReviewedCodeCurrent is a review of the head commit.
+	ReviewedCodeCurrent
+	// ReviewedCodeOutdated is a review of a commit that is no longer the
+	// head: someone pushed, amended or rebased.
+	ReviewedCodeOutdated
+)
+
+// String returns the lowercase name stored for the state.
+func (c ReviewedCode) String() string {
+	switch c {
+	case ReviewedCodeCurrent:
+		return "current"
+	case ReviewedCodeOutdated:
+		return "outdated"
+	default:
+		return unspecifiedName
+	}
+}
+
+// ParseReviewedCode is the inverse of ReviewedCode.String.
+func ParseReviewedCode(s string) ReviewedCode {
+	for code := ReviewedCodeCurrent; code <= ReviewedCodeOutdated; code++ {
+		if code.String() == s {
+			return code
+		}
+	}
+
+	return ReviewedCodeUnspecified
+}
+
 // Review verdicts carried in Event.Subject for EventKindReviewed.
 const (
 	ReviewVerdictApproved         = "APPROVED"
 	ReviewVerdictChangesRequested = "CHANGES_REQUESTED"
 	ReviewVerdictCommented        = "COMMENTED"
+	// ReviewVerdictDismissed replaces the verdict of a dismissed review.
+	ReviewVerdictDismissed = "DISMISSED"
 )
 
 // Event is one timeline entry of a pull request.
@@ -148,6 +189,14 @@ type Event struct {
 	// Subject is the requested reviewer for EventKindReviewRequested and
 	// the verdict for EventKindReviewed. Empty otherwise.
 	Subject string
+	// ReviewedCode is set for EventKindReviewed only.
+	ReviewedCode ReviewedCode
+}
+
+// PullRequestRef names a pull request on GitHub.
+type PullRequestRef struct {
+	Repo   string
+	Number int
 }
 
 // PullRequest is a pull request with the timeline teampulse derives its

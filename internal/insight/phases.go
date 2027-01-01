@@ -142,6 +142,7 @@ type BlockerKind int
 
 // Reasons an open pull request is not moving.
 const (
+	// BlockerKindUnspecified has a verdict whose ReviewedCode is not known yet.
 	BlockerKindUnspecified BlockerKind = iota
 	// BlockerKindDraft is still a draft.
 	BlockerKindDraft
@@ -151,7 +152,7 @@ const (
 	BlockerKindAwaitingReview
 	// BlockerKindChecksFailing has a red CI on its head commit.
 	BlockerKindChecksFailing
-	// BlockerKindAwaitingAuthor had changes requested since its last push.
+	// BlockerKindAwaitingAuthor has a change request nobody answered.
 	BlockerKindAwaitingAuthor
 	// BlockerKindAwaitingMerge is approved and not merged.
 	BlockerKindAwaitingMerge
@@ -190,11 +191,7 @@ type Blocker struct {
 // BlockerOf decides what an open pull request waits for. Failing checks
 // win over review state, since nobody reviews a red pull request.
 func BlockerOf(pr *model.PullRequest) Blocker {
-	lastPush := lastEvent(pr, func(e model.Event) bool {
-		return e.Kind == model.EventKindCommit && e.Actor == pr.Author
-	})
-
-	sinceUpdate := latest(pr.ReadyAt, lastPush)
+	sinceUpdate := latest(pr.ReadyAt, lastPush(pr))
 	switch {
 	case pr.IsDraft || pr.ReadyAt.IsZero():
 		return Blocker{Kind: BlockerKindDraft, Waiting: []string{pr.Author}, Since: pr.CreatedAt}
@@ -202,10 +199,8 @@ func BlockerOf(pr *model.PullRequest) Blocker {
 		return Blocker{Kind: BlockerKindChecksFailing, Waiting: []string{pr.Author}, Since: sinceUpdate}
 	}
 
-	if request := lastEvent(pr, func(e model.Event) bool {
-		return isReviewBy(e, pr.Author) && e.Subject == model.ReviewVerdictChangesRequested
-	}); request.After(lastPush) {
-		return Blocker{Kind: BlockerKindAwaitingAuthor, Waiting: []string{pr.Author}, Since: request}
+	if request, ok := standingReview(pr, model.ReviewVerdictChangesRequested); ok {
+		return blockerOfReview(pr, request, BlockerKindAwaitingAuthor)
 	}
 
 	if len(pr.PendingReviewers) > 0 {
@@ -218,13 +213,69 @@ func BlockerOf(pr *model.PullRequest) Blocker {
 		}
 	}
 
-	if approval := lastEvent(pr, func(e model.Event) bool {
-		return isReviewBy(e, pr.Author) && e.Subject == model.ReviewVerdictApproved
-	}); approval.After(lastPush) {
-		return Blocker{Kind: BlockerKindAwaitingMerge, Waiting: []string{pr.Author}, Since: approval}
+	if approval, ok := standingReview(pr, model.ReviewVerdictApproved); ok {
+		return blockerOfReview(pr, approval, BlockerKindAwaitingMerge)
 	}
 
 	return Blocker{Kind: BlockerKindNoReviewer, Waiting: []string{pr.Author}, Since: sinceUpdate}
+}
+
+// blockerOfReview names nobody when review may have been answered by an
+// amend or a rebase teampulse has not read yet.
+func blockerOfReview(pr *model.PullRequest, review model.Event, kind BlockerKind) Blocker {
+	if review.ReviewedCode == model.ReviewedCodeUnspecified {
+		return Blocker{Kind: BlockerKindUnspecified, Waiting: []string{}, Since: review.At}
+	}
+
+	return Blocker{Kind: kind, Waiting: []string{pr.Author}, Since: review.At}
+}
+
+// standingReview finds the newest review giving verdict that is its
+// reviewer's latest verdict, on the latest code, and that its reviewer was
+// not asked to give again.
+func standingReview(pr *model.PullRequest, verdict string) (model.Event, bool) {
+	decided := map[string]bool{}
+
+	for _, event := range slices.Backward(pr.Events) {
+		if !isReviewBy(event, pr.Author) || !isVerdict(event.Subject) || decided[event.Actor] {
+			continue
+		}
+
+		decided[event.Actor] = true
+
+		if event.Subject == verdict && !hasNewerCode(pr, event) && !slices.Contains(pr.PendingReviewers, event.Actor) {
+			return event, true
+		}
+	}
+
+	return model.Event{}, false
+}
+
+// isVerdict leaves out comment reviews: GitHub keeps the reviewer's earlier
+// verdict standing after one.
+func isVerdict(subject string) bool {
+	return subject == model.ReviewVerdictApproved || subject == model.ReviewVerdictChangesRequested ||
+		subject == model.ReviewVerdictDismissed
+}
+
+func hasNewerCode(pr *model.PullRequest, review model.Event) bool {
+	switch review.ReviewedCode {
+	case model.ReviewedCodeCurrent:
+		return false
+	case model.ReviewedCodeOutdated:
+		return true
+	default:
+		return lastPush(pr).After(review.At)
+	}
+}
+
+// lastPush is the latest time pr is known to have changed at. GitHub dates
+// commits, not pushes, so a push that left only older dates counts from the
+// last review made before it.
+func lastPush(pr *model.PullRequest) time.Time {
+	return lastEvent(pr, func(e model.Event) bool {
+		return e.Kind == model.EventKindCommit || e.ReviewedCode == model.ReviewedCodeOutdated
+	})
 }
 
 // LastReviewRequest is when login was last asked to review pr, or pr's

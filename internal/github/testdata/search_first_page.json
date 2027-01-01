@@ -20,6 +20,7 @@
           "additions": 40,
           "deletions": 2,
           "changedFiles": 3,
+          "headRefOid": "c0ffee",
           "repository": {
             "nameWithOwner": "acme/api"
           },
@@ -60,6 +61,9 @@
                 "__typename": "PullRequestReview",
                 "submittedAt": "2026-10-05T15:00:00Z",
                 "state": "COMMENTED",
+                "commit": {
+                  "oid": "c0ffee"
+                },
                 "author": {
                   "__typename": "Bot",
                   "login": "copilot-pull-request-reviewer"

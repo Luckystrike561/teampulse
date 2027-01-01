@@ -74,11 +74,11 @@ func orchardPullRequests() []*fakePullRequest {
 		},
 		{
 			number: 12, repo: fakeOwner + "/harvest", title: "Count windfall apples",
-			author: "fictional-birch", checks: "SUCCESS",
+			author: "fictional-birch", checks: "SUCCESS", head: "windfall",
 			openedAt: merged.Add(-day), updatedAt: merged, mergedAt: merged,
 			timeline: []jsonObject{
 				commitBy("fictional-birch", merged.Add(-day)),
-				approvalBy("fictional-maple", merged.Add(-time.Hour)),
+				reviewBy("fictional-maple", "APPROVED", "windfall", merged.Add(-time.Hour)),
 				mergeBy("fictional-birch", merged),
 			},
 		},
@@ -399,10 +399,13 @@ type stuckPullRequest struct {
 	PullRequest struct {
 		Number int `json:"number"`
 	} `json:"pull_request"`
-	Blocker struct {
-		Reason    string   `json:"reason"`
-		WaitingOn []string `json:"waiting_on"`
-	} `json:"blocker"`
+	Blocker stuckBlockerReply `json:"blocker"`
+}
+
+type stuckBlockerReply struct {
+	Since     time.Time `json:"since"`
+	Reason    string    `json:"reason"`
+	WaitingOn []string  `json:"waiting_on"`
 }
 
 type mcpTokenTransport struct{}

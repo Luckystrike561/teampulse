@@ -110,6 +110,21 @@ func (mr *MockStoreMockRecorder) GetSyncedUntil(ctx, scope any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSyncedUntil", reflect.TypeOf((*MockStore)(nil).GetSyncedUntil), ctx, scope)
 }
 
+// ListOpenPullRequestsMissingReviewedCode mocks base method.
+func (m *MockStore) ListOpenPullRequestsMissingReviewedCode(ctx context.Context) ([]model.PullRequestRef, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListOpenPullRequestsMissingReviewedCode", ctx)
+	ret0, _ := ret[0].([]model.PullRequestRef)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListOpenPullRequestsMissingReviewedCode indicates an expected call of ListOpenPullRequestsMissingReviewedCode.
+func (mr *MockStoreMockRecorder) ListOpenPullRequestsMissingReviewedCode(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListOpenPullRequestsMissingReviewedCode", reflect.TypeOf((*MockStore)(nil).ListOpenPullRequestsMissingReviewedCode), ctx)
+}
+
 // UpsertPullRequests mocks base method.
 func (m *MockStore) UpsertPullRequests(ctx context.Context, prs []*model.PullRequest) error {
 	m.ctrl.T.Helper()
