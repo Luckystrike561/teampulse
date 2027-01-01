@@ -23,6 +23,7 @@ type Source interface {
 
 // Store persists pull requests and how far the sync got.
 type Store interface {
+	ListOpenPullRequestsMissingReviewedCode(ctx context.Context) ([]model.PullRequestRef, error)
 	UpsertPullRequests(ctx context.Context, prs []*model.PullRequest) error
 	GetSyncedUntil(ctx context.Context, scope string) (time.Time, error)
 	UpsertSyncedUntil(ctx context.Context, scope string, until time.Time) error
@@ -114,7 +115,9 @@ func NewCollector(source Source, store Store, scopes ScopeResolver, opts ...Opti
 
 // Sync resolves the scopes, then fetches the pull requests of each one
 // updated since its previous sync, a week at a time, and returns how many it
-// stored. A scope never synced before reads the whole history.
+// stored. A scope never synced before reads the whole history. Open pull
+// requests stored without ReviewedCode are then re-read one by one, since no
+// search returns them until they change.
 func (c *Collector) Sync(ctx context.Context) (int, error) {
 	scopes, err := c.scopes(ctx)
 	if err != nil {
@@ -136,7 +139,9 @@ func (c *Collector) Sync(ctx context.Context) (int, error) {
 		}
 	}
 
-	return synced, nil
+	refreshed, err := c.refreshMissingReviewedCode(ctx)
+
+	return synced + refreshed, err
 }
 
 // Refresh re-reads one pull request, after a webhook said it changed.
@@ -277,4 +282,34 @@ func (c *Collector) syncScope(ctx context.Context, scope string) (int, error) {
 	}
 
 	return synced, nil
+}
+
+// refreshMissingReviewedCode skips the pull requests GitHub no longer
+// returns, such as those of a deleted repository, so that they never fail
+// the whole sync.
+func (c *Collector) refreshMissingReviewedCode(ctx context.Context) (int, error) {
+	refs, err := c.store.ListOpenPullRequestsMissingReviewedCode(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("couldn't list pull requests missing reviewed code: %w", err)
+	}
+
+	refreshed := 0
+
+	for _, ref := range refs {
+		err := c.Refresh(ctx, ref.Repo, ref.Number)
+
+		var paused retryLater
+
+		switch {
+		case err == nil:
+			refreshed++
+		case ctx.Err() != nil || errors.As(err, &paused):
+			return refreshed, err
+		default:
+			slog.WarnContext(ctx, "couldn't refresh pull request missing reviewed code", "error", err,
+				"repo", ref.Repo, "number", ref.Number)
+		}
+	}
+
+	return refreshed, nil
 }

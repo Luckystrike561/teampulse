@@ -22,6 +22,7 @@ fragment PullRequestFields on PullRequest {
   additions
   deletions
   changedFiles
+  headRefOid
   repository { nameWithOwner }
   author { __typename login }
   reviewRequests(first: 20) {
@@ -45,6 +46,7 @@ fragment PullRequestFields on PullRequest {
       ... on PullRequestReview {
         submittedAt
         state
+        commit { oid }
         author { __typename login }
         comments(first: 50) { nodes { createdAt author { __typename login } } }
       }
@@ -140,6 +142,7 @@ type pullRequestNode struct {
 	Title        string `json:"title"`
 	URL          string `json:"url"`
 	State        string `json:"state"`
+	HeadRefOID   string `json:"headRefOid"`
 	Number       int    `json:"number"`
 	Additions    int    `json:"additions"`
 	Deletions    int    `json:"deletions"`
@@ -160,6 +163,7 @@ type timelineNode struct {
 		} `json:"nodes"`
 	} `json:"comments"`
 	Commit *struct {
+		OID          string    `json:"oid"`
 		AuthoredDate time.Time `json:"authoredDate"`
 		Author       *struct {
 			User *login `json:"user"`
@@ -214,7 +218,7 @@ func (n *pullRequestNode) toModel() *model.PullRequest {
 	}
 
 	for _, item := range n.TimelineItems.Nodes {
-		pr.Events = append(pr.Events, item.toEvents()...)
+		pr.Events = append(pr.Events, item.toEvents(n.HeadRefOID)...)
 	}
 
 	slices.SortStableFunc(pr.Events, func(a, b model.Event) int { return a.At.Compare(b.At) })
@@ -279,7 +283,7 @@ func at(t *time.Time) time.Time {
 	return *t
 }
 
-func (t *timelineNode) toEvents() []model.Event {
+func (t *timelineNode) toEvents(head string) []model.Event {
 	switch t.Typename {
 	case "ReadyForReviewEvent":
 		return []model.Event{{Kind: model.EventKindReadyForReview, At: at(t.CreatedAt), Actor: loginOf(t.Actor)}}
@@ -291,7 +295,7 @@ func (t *timelineNode) toEvents() []model.Event {
 			Subject: t.RequestedReviewer.name(),
 		}}
 	case "PullRequestReview":
-		return t.reviewEvents()
+		return t.reviewEvents(head)
 	case "IssueComment":
 		return []model.Event{{Kind: model.EventKindComment, At: at(t.CreatedAt), Actor: loginOf(t.Author)}}
 	case "PullRequestCommit":
@@ -311,18 +315,30 @@ func (t *timelineNode) toEvents() []model.Event {
 	}
 }
 
+// reviewedCode compares commits rather than dates, which an amend, a rebase
+// or a late push leaves older than the review. GitHub keeps a review on the
+// commit it was made on, and reports none once that commit is gone.
+func (t *timelineNode) reviewedCode(head string) model.ReviewedCode {
+	if t.Commit != nil && t.Commit.OID == head {
+		return model.ReviewedCodeCurrent
+	}
+
+	return model.ReviewedCodeOutdated
+}
+
 // reviewEvents leaves out pending reviews, which have no submission time
 // and are only visible to their author.
-func (t *timelineNode) reviewEvents() []model.Event {
+func (t *timelineNode) reviewEvents(head string) []model.Event {
 	if t.SubmittedAt == nil {
 		return nil
 	}
 
 	events := []model.Event{{
-		Kind:    model.EventKindReviewed,
-		At:      *t.SubmittedAt,
-		Actor:   loginOf(t.Author),
-		Subject: t.State,
+		Kind:         model.EventKindReviewed,
+		At:           *t.SubmittedAt,
+		Actor:        loginOf(t.Author),
+		Subject:      t.State,
+		ReviewedCode: t.reviewedCode(head),
 	}}
 	if t.Comments != nil {
 		for _, comment := range t.Comments.Nodes {

@@ -41,7 +41,7 @@ func TestStore_UpsertPullRequests(t *testing.T) {
 		Events: []model.Event{
 			{
 				At: created.Add(30 * time.Minute), Kind: model.EventKindReviewed,
-				Actor: "ann", Subject: model.ReviewVerdictApproved,
+				Actor: "ann", Subject: model.ReviewVerdictApproved, ReviewedCode: model.ReviewedCodeOutdated,
 			},
 			{At: created.Add(time.Hour), Kind: model.EventKindMerged, Actor: "bob"},
 		},

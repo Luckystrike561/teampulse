@@ -10,8 +10,11 @@ import (
 )
 
 const createPullRequestEvent = `-- name: CreatePullRequestEvent :exec
-INSERT INTO pull_request_events (pull_request_id, position, at, kind, actor, subject)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+INSERT INTO pull_request_events (pull_request_id, position, at, kind, actor, subject, reviewed_code)
+VALUES (
+    ?1, ?2, ?3, ?4,
+    ?5, ?6, ?7
+)
 `
 
 type CreatePullRequestEventParams struct {
@@ -21,6 +24,7 @@ type CreatePullRequestEventParams struct {
 	Kind          string
 	Actor         string
 	Subject       string
+	ReviewedCode  string
 }
 
 func (q *Queries) CreatePullRequestEvent(ctx context.Context, arg CreatePullRequestEventParams) error {
@@ -31,6 +35,7 @@ func (q *Queries) CreatePullRequestEvent(ctx context.Context, arg CreatePullRequ
 		arg.Kind,
 		arg.Actor,
 		arg.Subject,
+		arg.ReviewedCode,
 	)
 	return err
 }
@@ -69,7 +74,7 @@ func (q *Queries) DeletePullRequestReviewers(ctx context.Context, pullRequestID 
 }
 
 const listEventsOfPullRequestsUpdatedSince = `-- name: ListEventsOfPullRequestsUpdatedSince :many
-SELECT e.pull_request_id, e.position, e.at, e.kind, e.actor, e.subject FROM pull_request_events e
+SELECT e.pull_request_id, e.position, e.at, e.kind, e.actor, e.subject, e.reviewed_code FROM pull_request_events e
 JOIN pull_requests p ON p.id = e.pull_request_id
 WHERE p.updated_at >= ?1 OR p.state = 'open'
 ORDER BY e.pull_request_id, e.position
@@ -91,7 +96,43 @@ func (q *Queries) ListEventsOfPullRequestsUpdatedSince(ctx context.Context, sinc
 			&i.Kind,
 			&i.Actor,
 			&i.Subject,
+			&i.ReviewedCode,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenPullRequestsMissingReviewedCode = `-- name: ListOpenPullRequestsMissingReviewedCode :many
+SELECT DISTINCT p.repo, p.number FROM pull_requests p
+JOIN pull_request_events e ON e.pull_request_id = p.id
+WHERE p.state = 'open' AND e.kind = 'reviewed' AND e.reviewed_code = 'unspecified'
+ORDER BY p.repo, p.number
+`
+
+type ListOpenPullRequestsMissingReviewedCodeRow struct {
+	Repo   string
+	Number int64
+}
+
+func (q *Queries) ListOpenPullRequestsMissingReviewedCode(ctx context.Context) ([]ListOpenPullRequestsMissingReviewedCodeRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenPullRequestsMissingReviewedCode)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenPullRequestsMissingReviewedCodeRow{}
+	for rows.Next() {
+		var i ListOpenPullRequestsMissingReviewedCodeRow
+		if err := rows.Scan(&i.Repo, &i.Number); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -65,13 +65,18 @@ flowchart LR
 | Actions (heatmap, sparkline) | Pull requests opened and every timeline event a person is the actor of, bots left out |
 | Phases (per PR) | Draft, wait for first review, review rounds, author response to change requests, approved until merge |
 
-A pull request's blocker is decided in this order: draft, CI failing, changes requested after the last push, pending reviewers, approved after the last push, otherwise nobody was asked to review.
+A pull request's blocker is decided in this order: draft, CI failing, changes requested, pending reviewers, approved, otherwise nobody was asked to review.
+
+Only the latest verdict of each reviewer counts, and a comment review is not a verdict. A verdict, approval included, stops counting when it is dismissed, when that reviewer is asked to review again, or when the head commit is no longer the one they reviewed, whoever pushed, amended or rebased it.
+
+After an upgrade from a version that did not record which commit was reviewed, a pull request with a verdict that may be outdated shows **unknown** until the first sync has read it again.
 
 ### Limits
 
 - Only pull request activity counts. Commits pushed straight to a branch without a pull request, issue work and anything outside GitHub are invisible, so a quiet person may simply be busy elsewhere. Use the check-in list as a prompt to talk, not as a verdict.
 - Each pull request reads its first 100 timeline items and 50 comments per review.
 - GitHub records a reply in a review thread as a review, so heavy thread discussions raise the review count.
+- GitHub dates commits, not pushes. After a push that leaves only commits older than the last review, a blocker is counted from that review.
 - Review requests to a team show the team slug as the reviewer.
 
 ## Running it
@@ -164,7 +169,7 @@ templ, sqlc and mockgen are Go tool dependencies (`go tool templ`), so no separa
 
 The container image and the GitHub releases are published only after the tests, the lint and the generated code check pass on the same commit.
 
-To change the database schema, add the next numbered file to `internal/store/migrations`, such as `0002_add_labels.up.sql`. At each start, teampulse applies the migrations the database does not have yet, in order and each in its own transaction, and records the number of the last one in SQLite's `user_version`. A migration that fails is undone and stops the start with an error naming it. Foreign keys stay on while a migration runs, so dropping `pull_requests` would also delete the events and reviewers that reference it. Never edit a released migration: databases that already have it will not run it again.
+To change the database schema, add the next numbered file to `internal/store/migrations`, such as `0003_add_labels.up.sql`. At each start, teampulse applies the migrations the database does not have yet, in order and each in its own transaction, and records the number of the last one in SQLite's `user_version`. A migration that fails is undone and stops the start with an error naming it. Foreign keys stay on while a migration runs, so dropping `pull_requests` would also delete the events and reviewers that reference it. Never edit a released migration: databases that already have it will not run it again.
 
 | Path | Role |
 |---|---|

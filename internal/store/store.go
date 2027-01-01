@@ -88,6 +88,7 @@ func upsertPullRequest(ctx context.Context, queries *db.Queries, pr *model.PullR
 			Kind:          event.Kind.String(),
 			Actor:         event.Actor,
 			Subject:       event.Subject,
+			ReviewedCode:  event.ReviewedCode.String(),
 		})
 		if err != nil {
 			return err
@@ -148,6 +149,22 @@ func (s *Store) ListPullRequests(ctx context.Context, since time.Time) ([]*model
 	}
 
 	return prs, nil
+}
+
+// ListOpenPullRequestsMissingReviewedCode lists the open pull requests a
+// version that did not record ReviewedCode stored the reviews of.
+func (s *Store) ListOpenPullRequestsMissingReviewedCode(ctx context.Context) ([]model.PullRequestRef, error) {
+	rows, err := s.queries.ListOpenPullRequestsMissingReviewedCode(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	refs := make([]model.PullRequestRef, 0, len(rows))
+	for _, row := range rows {
+		refs = append(refs, model.PullRequestRef{Repo: row.Repo, Number: int(row.Number)})
+	}
+
+	return refs, nil
 }
 
 // GetSyncedUntil returns how far scope has been synced, the zero time when
@@ -240,9 +257,10 @@ func rowToPullRequest(row db.PullRequest) *model.PullRequest {
 
 func rowToEvent(row db.PullRequestEvent) model.Event {
 	return model.Event{
-		At:      timeOf(row.At),
-		Kind:    model.ParseEventKind(row.Kind),
-		Actor:   row.Actor,
-		Subject: row.Subject,
+		At:           timeOf(row.At),
+		Kind:         model.ParseEventKind(row.Kind),
+		Actor:        row.Actor,
+		Subject:      row.Subject,
+		ReviewedCode: model.ParseReviewedCode(row.ReviewedCode),
 	}
 }

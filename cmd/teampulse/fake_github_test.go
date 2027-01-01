@@ -28,6 +28,7 @@ type fakePullRequest struct {
 	title     string
 	author    string
 	checks    string
+	head      string
 	reviewers []string
 	timeline  []jsonObject
 	number    int
@@ -213,6 +214,7 @@ func (p *fakePullRequest) toGraphQL() jsonObject {
 		"additions":      40,
 		"deletions":      2,
 		"changedFiles":   3,
+		"headRefOid":     p.head,
 		"repository":     jsonObject{"nameWithOwner": p.repo},
 		"author":         userOf(p.author),
 		"reviewRequests": jsonObject{"nodes": requests},
@@ -243,10 +245,11 @@ func reviewRequestBy(login, reviewer string, at time.Time) jsonObject {
 	}
 }
 
-func approvalBy(login string, at time.Time) jsonObject {
+func reviewBy(login, state, commit string, at time.Time) jsonObject {
 	return jsonObject{
 		"__typename": "PullRequestReview", "submittedAt": timestamp(at),
-		"state": "APPROVED", "author": userOf(login), "comments": jsonObject{"nodes": []jsonObject{}},
+		"state": state, "commit": jsonObject{"oid": commit},
+		"author": userOf(login), "comments": jsonObject{"nodes": []jsonObject{}},
 	}
 }
 
