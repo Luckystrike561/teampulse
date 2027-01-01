@@ -292,7 +292,60 @@ func TestOpen_MigratesSchema1DatabaseWithoutLosingRows(t *testing.T) {
 	openAndClose(t, path, migrations)
 
 	assert.Equal(t, before, listStoredRows(t, path))
-	assert.Equal(t, []string{"2"}, listStrings(t, path, "SELECT user_version FROM pragma_user_version"))
+	assert.Equal(t, []string{"3"}, listStrings(t, path, "SELECT user_version FROM pragma_user_version"))
+}
+
+// createSchema2Database restores a dump of a database the last version
+// before the third migration wrote: three open pull requests, the first one
+// with only 100 of its 250 events, and a merged one.
+func createSchema2Database(t *testing.T) string {
+	t.Helper()
+
+	dump, err := os.ReadFile("testdata/schema_2.sql")
+	require.NoError(t, err)
+
+	return restoreDatabase(t, string(dump))
+}
+
+func TestOpen_MigratesSchema2DatabaseWithoutLosingRows(t *testing.T) {
+	t.Parallel()
+
+	const reviewedCodes = "SELECT pull_request_id || position || reviewed_code FROM pull_request_events ORDER BY 1"
+
+	path := createSchema2Database(t)
+	before, codesBefore := listStoredRows(t, path), listStrings(t, path, reviewedCodes)
+	require.Len(t, before, 4+205+1+1)
+
+	openAndClose(t, path, migrations)
+	openAndClose(t, path, migrations)
+
+	assert.Equal(t, before, listStoredRows(t, path))
+	assert.Equal(t, codesBefore, listStrings(t, path, reviewedCodes))
+	assert.Equal(t, []string{"1", "2", "4"},
+		listStrings(t, path, "SELECT number FROM unread_pull_requests ORDER BY position"),
+		"only the open pull requests are read again")
+}
+
+// TestOpen_ReadsOpenPullRequestsAgainAfterADowngrade undoes the third
+// migration by hand, as someone going back to the previous version does.
+func TestOpen_ReadsOpenPullRequestsAgainAfterADowngrade(t *testing.T) {
+	t.Parallel()
+
+	path := createSchema2Database(t)
+	schema, rows := listSchema(t, path), listStoredRows(t, path)
+	openAndClose(t, path, migrations)
+
+	conn, err := sql.Open("sqlite", "file:"+path)
+	require.NoError(t, err)
+	_, err = conn.ExecContext(t.Context(), "DROP TABLE unread_pull_requests; PRAGMA user_version = 2;")
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
+	assert.Equal(t, schema, listSchema(t, path))
+	assert.Equal(t, rows, listStoredRows(t, path))
+
+	openAndClose(t, path, migrations)
+
+	assert.Len(t, listStrings(t, path, "SELECT number FROM unread_pull_requests"), 3)
 }
 
 func TestStore_ListOpenPullRequestsMissingReviewedCode(t *testing.T) {

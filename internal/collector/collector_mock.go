@@ -110,6 +110,20 @@ func (m *MockStore) EXPECT() *MockStoreMockRecorder {
 	return m.recorder
 }
 
+// DeleteUnreadPullRequest mocks base method.
+func (m *MockStore) DeleteUnreadPullRequest(ctx context.Context, ref model.PullRequestRef) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteUnreadPullRequest", ctx, ref)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteUnreadPullRequest indicates an expected call of DeleteUnreadPullRequest.
+func (mr *MockStoreMockRecorder) DeleteUnreadPullRequest(ctx, ref any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteUnreadPullRequest", reflect.TypeOf((*MockStore)(nil).DeleteUnreadPullRequest), ctx, ref)
+}
+
 // GetSyncedUntil mocks base method.
 func (m *MockStore) GetSyncedUntil(ctx context.Context, scope string) (time.Time, error) {
 	m.ctrl.T.Helper()
@@ -155,6 +169,21 @@ func (mr *MockStoreMockRecorder) ListOpenPullRequestsMissingReviewedCode(ctx any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListOpenPullRequestsMissingReviewedCode", reflect.TypeOf((*MockStore)(nil).ListOpenPullRequestsMissingReviewedCode), ctx)
 }
 
+// ListUnreadPullRequests mocks base method.
+func (m *MockStore) ListUnreadPullRequests(ctx context.Context) ([]model.PullRequestRef, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListUnreadPullRequests", ctx)
+	ret0, _ := ret[0].([]model.PullRequestRef)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListUnreadPullRequests indicates an expected call of ListUnreadPullRequests.
+func (mr *MockStoreMockRecorder) ListUnreadPullRequests(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListUnreadPullRequests", reflect.TypeOf((*MockStore)(nil).ListUnreadPullRequests), ctx)
+}
+
 // UpdateOpenPullRequestChecks mocks base method.
 func (m *MockStore) UpdateOpenPullRequestChecks(ctx context.Context, checks map[string]model.CheckState) error {
 	m.ctrl.T.Helper()
@@ -195,6 +224,20 @@ func (m *MockStore) UpsertSyncedUntil(ctx context.Context, scope string, until t
 func (mr *MockStoreMockRecorder) UpsertSyncedUntil(ctx, scope, until any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertSyncedUntil", reflect.TypeOf((*MockStore)(nil).UpsertSyncedUntil), ctx, scope, until)
+}
+
+// UpsertUnreadPullRequest mocks base method.
+func (m *MockStore) UpsertUnreadPullRequest(ctx context.Context, ref model.PullRequestRef) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertUnreadPullRequest", ctx, ref)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertUnreadPullRequest indicates an expected call of UpsertUnreadPullRequest.
+func (mr *MockStoreMockRecorder) UpsertUnreadPullRequest(ctx, ref any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertUnreadPullRequest", reflect.TypeOf((*MockStore)(nil).UpsertUnreadPullRequest), ctx, ref)
 }
 
 // MockretryLater is a mock of retryLater interface.

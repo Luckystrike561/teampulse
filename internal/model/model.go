@@ -229,6 +229,8 @@ type PullRequest struct {
 	PendingReviewers []string
 	// Events are sorted by time, oldest first.
 	Events []Event
+	// HasUnreadEvents says Events holds only the start of the timeline.
+	HasUnreadEvents bool
 }
 
 // Size is the number of changed lines.

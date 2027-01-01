@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -95,6 +96,45 @@ func TestStore_UpdateOpenPullRequestChecks(t *testing.T) {
 
 	open.Checks = model.CheckStateSuccess
 	assert.Equal(t, []*model.PullRequest{open, other, merged, closed}, got)
+}
+
+func TestStore_UnreadPullRequests(t *testing.T) {
+	t.Parallel()
+
+	created := time.Date(2026, time.October, 5, 9, 0, 0, 0, time.UTC)
+	newPullRequest := func(number, events int) *model.PullRequest {
+		return &model.PullRequest{
+			ID: fmt.Sprintf("PR_%d", number), Repo: "acme/api", Number: number, State: model.PullRequestStateOpen,
+			CreatedAt: created, UpdatedAt: created,
+			Events: slices.Repeat([]model.Event{{At: created, Kind: model.EventKindComment, Actor: "bob"}}, events),
+		}
+	}
+	refTo := func(number int) model.PullRequestRef { return model.PullRequestRef{Repo: "acme/api", Number: number} }
+	store := openTestStore(t)
+	whole := newPullRequest(1, 3)
+	require.NoError(t, store.UpsertPullRequests(t.Context(), []*model.PullRequest{whole}))
+
+	cut, neverStored := newPullRequest(1, 2), newPullRequest(2, 2)
+	cut.HasUnreadEvents, neverStored.HasUnreadEvents = true, true
+	require.NoError(t, store.UpsertPullRequests(t.Context(), []*model.PullRequest{cut, neverStored}))
+	require.NoError(t, store.UpsertUnreadPullRequest(t.Context(), refTo(3)))
+
+	stored, err := store.ListPullRequests(t.Context(), time.Time{})
+	require.NoError(t, err)
+	assert.Equal(t, []*model.PullRequest{whole}, stored, "a partial timeline is never stored")
+
+	require.NoError(t, store.UpsertUnreadPullRequest(t.Context(), refTo(1)))
+
+	unread, err := store.ListUnreadPullRequests(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []model.PullRequestRef{refTo(2), refTo(3), refTo(1)}, unread)
+
+	require.NoError(t, store.UpsertPullRequests(t.Context(), []*model.PullRequest{whole}))
+	require.NoError(t, store.DeleteUnreadPullRequest(t.Context(), refTo(3)))
+
+	unread, err = store.ListUnreadPullRequests(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []model.PullRequestRef{refTo(2)}, unread)
 }
 
 func TestStore_SyncedUntil(t *testing.T) {

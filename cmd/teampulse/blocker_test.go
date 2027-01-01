@@ -1,10 +1,8 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -192,7 +190,7 @@ func TestEndToEnd_blockerAfterUpgrade(t *testing.T) {
 	})
 
 	databasePath := newDatabasePath(t)
-	restorePreviousDatabase(t, databasePath)
+	restoreDatabase(t, databasePath, "schema_1.sql")
 	server := startTeampulse(t, github, databasePath)
 	server.waitForText(t, "/sync", "Sync failed")
 
@@ -218,17 +216,4 @@ func newStuckReply(number int, blocker stuckBlockerReply) stuckPullRequest {
 	reply.PullRequest.Number = number
 
 	return reply
-}
-
-func restorePreviousDatabase(t *testing.T, databasePath string) {
-	t.Helper()
-
-	dump, err := os.ReadFile("../../internal/store/testdata/schema_1.sql")
-	require.NoError(t, err)
-
-	conn, err := sql.Open("sqlite", "file:"+databasePath)
-	require.NoError(t, err)
-	_, err = conn.ExecContext(t.Context(), string(dump))
-	require.NoError(t, err)
-	require.NoError(t, conn.Close())
 }

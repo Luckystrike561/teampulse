@@ -1,0 +1,253 @@
+BEGIN TRANSACTION;
+PRAGMA user_version = 2;
+CREATE TABLE pull_request_events (
+    pull_request_id TEXT    NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    position        INTEGER NOT NULL,
+    at              INTEGER NOT NULL,
+    kind            TEXT    NOT NULL,
+    actor           TEXT    NOT NULL,
+    subject         TEXT    NOT NULL, reviewed_code TEXT NOT NULL DEFAULT 'unspecified',
+    PRIMARY KEY (pull_request_id, position)
+);
+INSERT INTO "pull_request_events" VALUES('PR_1',0,1791190800,'commit','dev-000','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',1,1791190860,'commit','dev-001','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',2,1791190920,'commit','dev-002','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',3,1791190980,'commit','dev-003','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',4,1791191040,'commit','dev-004','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',5,1791191100,'commit','dev-005','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',6,1791191160,'commit','dev-006','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',7,1791191220,'commit','dev-007','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',8,1791191280,'commit','dev-008','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',9,1791191340,'commit','dev-009','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',10,1791191400,'commit','dev-010','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',11,1791191460,'commit','dev-011','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',12,1791191520,'commit','dev-012','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',13,1791191580,'commit','dev-013','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',14,1791191640,'commit','dev-014','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',15,1791191700,'commit','dev-015','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',16,1791191760,'commit','dev-016','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',17,1791191820,'commit','dev-017','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',18,1791191880,'commit','dev-018','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',19,1791191940,'commit','dev-019','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',20,1791192000,'commit','dev-020','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',21,1791192060,'commit','dev-021','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',22,1791192120,'commit','dev-022','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',23,1791192180,'commit','dev-023','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',24,1791192240,'commit','dev-024','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',25,1791192300,'commit','dev-025','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',26,1791192360,'commit','dev-026','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',27,1791192420,'commit','dev-027','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',28,1791192480,'commit','dev-028','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',29,1791192540,'commit','dev-029','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',30,1791192600,'commit','dev-030','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',31,1791192660,'commit','dev-031','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',32,1791192720,'commit','dev-032','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',33,1791192780,'commit','dev-033','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',34,1791192840,'commit','dev-034','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',35,1791192900,'commit','dev-035','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',36,1791192960,'commit','dev-036','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',37,1791193020,'commit','dev-037','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',38,1791193080,'commit','dev-038','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',39,1791193140,'commit','dev-039','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',40,1791193200,'commit','dev-040','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',41,1791193260,'commit','dev-041','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',42,1791193320,'commit','dev-042','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',43,1791193380,'commit','dev-043','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',44,1791193440,'commit','dev-044','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',45,1791193500,'commit','dev-045','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',46,1791193560,'commit','dev-046','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',47,1791193620,'commit','dev-047','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',48,1791193680,'commit','dev-048','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',49,1791193740,'commit','dev-049','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',50,1791193800,'commit','dev-050','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',51,1791193860,'commit','dev-051','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',52,1791193920,'commit','dev-052','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',53,1791193980,'commit','dev-053','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',54,1791194040,'commit','dev-054','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',55,1791194100,'commit','dev-055','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',56,1791194160,'commit','dev-056','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',57,1791194220,'commit','dev-057','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',58,1791194280,'commit','dev-058','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',59,1791194340,'commit','dev-059','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',60,1791194400,'commit','dev-060','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',61,1791194460,'commit','dev-061','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',62,1791194520,'commit','dev-062','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',63,1791194580,'commit','dev-063','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',64,1791194640,'commit','dev-064','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',65,1791194700,'commit','dev-065','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',66,1791194760,'commit','dev-066','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',67,1791194820,'commit','dev-067','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',68,1791194880,'commit','dev-068','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',69,1791194940,'commit','dev-069','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',70,1791195000,'commit','dev-070','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',71,1791195060,'commit','dev-071','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',72,1791195120,'commit','dev-072','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',73,1791195180,'commit','dev-073','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',74,1791195240,'commit','dev-074','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',75,1791195300,'commit','dev-075','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',76,1791195360,'commit','dev-076','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',77,1791195420,'commit','dev-077','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',78,1791195480,'commit','dev-078','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',79,1791195540,'commit','dev-079','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',80,1791195600,'commit','dev-080','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',81,1791195660,'commit','dev-081','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',82,1791195720,'commit','dev-082','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',83,1791195780,'commit','dev-083','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',84,1791195840,'commit','dev-084','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',85,1791195900,'commit','dev-085','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',86,1791195960,'commit','dev-086','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',87,1791196020,'commit','dev-087','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',88,1791196080,'commit','dev-088','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',89,1791196140,'commit','dev-089','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',90,1791196200,'commit','dev-090','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',91,1791196260,'commit','dev-091','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',92,1791196320,'commit','dev-092','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',93,1791196380,'commit','dev-093','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',94,1791196440,'commit','dev-094','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',95,1791196500,'commit','dev-095','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',96,1791196560,'commit','dev-096','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',97,1791196620,'commit','dev-097','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',98,1791196680,'commit','dev-098','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_1',99,1791196740,'commit','dev-099','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_2',0,1791190800,'commit','dev-000','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_2',1,1791190860,'commit','dev-001','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_2',2,1791190920,'commit','dev-002','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',0,1791190800,'commit','dev-000','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',1,1791190860,'commit','dev-001','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',2,1791190920,'commit','dev-002','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',3,1791190980,'commit','dev-003','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',4,1791191040,'commit','dev-004','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',5,1791191100,'commit','dev-005','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',6,1791191160,'commit','dev-006','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',7,1791191220,'commit','dev-007','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',8,1791191280,'commit','dev-008','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',9,1791191340,'commit','dev-009','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',10,1791191400,'commit','dev-010','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',11,1791191460,'commit','dev-011','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',12,1791191520,'commit','dev-012','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',13,1791191580,'commit','dev-013','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',14,1791191640,'commit','dev-014','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',15,1791191700,'commit','dev-015','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',16,1791191760,'commit','dev-016','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',17,1791191820,'commit','dev-017','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',18,1791191880,'commit','dev-018','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',19,1791191940,'commit','dev-019','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',20,1791192000,'commit','dev-020','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',21,1791192060,'commit','dev-021','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',22,1791192120,'commit','dev-022','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',23,1791192180,'commit','dev-023','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',24,1791192240,'commit','dev-024','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',25,1791192300,'commit','dev-025','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',26,1791192360,'commit','dev-026','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',27,1791192420,'commit','dev-027','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',28,1791192480,'commit','dev-028','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',29,1791192540,'commit','dev-029','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',30,1791192600,'commit','dev-030','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',31,1791192660,'commit','dev-031','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',32,1791192720,'commit','dev-032','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',33,1791192780,'commit','dev-033','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',34,1791192840,'commit','dev-034','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',35,1791192900,'commit','dev-035','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',36,1791192960,'commit','dev-036','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',37,1791193020,'commit','dev-037','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',38,1791193080,'commit','dev-038','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',39,1791193140,'commit','dev-039','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',40,1791193200,'commit','dev-040','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',41,1791193260,'commit','dev-041','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',42,1791193320,'commit','dev-042','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',43,1791193380,'commit','dev-043','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',44,1791193440,'commit','dev-044','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',45,1791193500,'commit','dev-045','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',46,1791193560,'commit','dev-046','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',47,1791193620,'commit','dev-047','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',48,1791193680,'commit','dev-048','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',49,1791193740,'commit','dev-049','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',50,1791193800,'commit','dev-050','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',51,1791193860,'commit','dev-051','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',52,1791193920,'commit','dev-052','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',53,1791193980,'commit','dev-053','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',54,1791194040,'commit','dev-054','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',55,1791194100,'commit','dev-055','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',56,1791194160,'commit','dev-056','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',57,1791194220,'commit','dev-057','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',58,1791194280,'commit','dev-058','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',59,1791194340,'commit','dev-059','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',60,1791194400,'commit','dev-060','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',61,1791194460,'commit','dev-061','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',62,1791194520,'commit','dev-062','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',63,1791194580,'commit','dev-063','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',64,1791194640,'commit','dev-064','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',65,1791194700,'commit','dev-065','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',66,1791194760,'commit','dev-066','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',67,1791194820,'commit','dev-067','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',68,1791194880,'commit','dev-068','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',69,1791194940,'commit','dev-069','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',70,1791195000,'commit','dev-070','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',71,1791195060,'commit','dev-071','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',72,1791195120,'commit','dev-072','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',73,1791195180,'commit','dev-073','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',74,1791195240,'commit','dev-074','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',75,1791195300,'commit','dev-075','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',76,1791195360,'commit','dev-076','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',77,1791195420,'commit','dev-077','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',78,1791195480,'commit','dev-078','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',79,1791195540,'commit','dev-079','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',80,1791195600,'commit','dev-080','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',81,1791195660,'commit','dev-081','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',82,1791195720,'commit','dev-082','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',83,1791195780,'commit','dev-083','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',84,1791195840,'commit','dev-084','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',85,1791195900,'commit','dev-085','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',86,1791195960,'commit','dev-086','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',87,1791196020,'commit','dev-087','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',88,1791196080,'commit','dev-088','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',89,1791196140,'commit','dev-089','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',90,1791196200,'commit','dev-090','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',91,1791196260,'commit','dev-091','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',92,1791196320,'commit','dev-092','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',93,1791196380,'commit','dev-093','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',94,1791196440,'commit','dev-094','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',95,1791196500,'commit','dev-095','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',96,1791196560,'commit','dev-096','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',97,1791196620,'commit','dev-097','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',98,1791196680,'commit','dev-098','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_3',99,1791196740,'commit','dev-099','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_4',0,1791190800,'commit','dev-000','','unspecified');
+INSERT INTO "pull_request_events" VALUES('PR_4',1,1791190860,'commit','dev-001','','unspecified');
+CREATE TABLE pull_request_reviewers (
+    pull_request_id TEXT NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    login           TEXT NOT NULL,
+    PRIMARY KEY (pull_request_id, login)
+);
+INSERT INTO "pull_request_reviewers" VALUES('PR_4','bob');
+CREATE TABLE pull_requests (
+    id            TEXT    PRIMARY KEY,
+    repo          TEXT    NOT NULL,
+    number        INTEGER NOT NULL,
+    title         TEXT    NOT NULL,
+    url           TEXT    NOT NULL,
+    author        TEXT    NOT NULL,
+    state         TEXT    NOT NULL,
+    checks        TEXT    NOT NULL,
+    is_draft      INTEGER NOT NULL,
+    additions     INTEGER NOT NULL,
+    deletions     INTEGER NOT NULL,
+    changed_files INTEGER NOT NULL,
+    created_at    INTEGER NOT NULL,
+    ready_at      INTEGER NOT NULL,
+    merged_at     INTEGER NOT NULL,
+    closed_at     INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL
+);
+INSERT INTO "pull_requests" VALUES('PR_1','fictional-orchard/harvest',1,'Long 1','https://github.com/fictional-orchard/harvest/pull/1','fictional-cy','open','success',0,40,2,3,1791190800,1791190800,0,0,1791208800);
+INSERT INTO "pull_requests" VALUES('PR_2','fictional-orchard/harvest',2,'Long 2','https://github.com/fictional-orchard/harvest/pull/2','fictional-cy','open','success',0,40,2,3,1791190800,1791190800,0,0,1791208800);
+INSERT INTO "pull_requests" VALUES('PR_3','fictional-orchard/harvest',3,'Long 3','https://github.com/fictional-orchard/harvest/pull/3','fictional-cy','merged','success',0,40,2,3,1791190800,1791190800,1791208800,1791208800,1791208800);
+INSERT INTO "pull_requests" VALUES('PR_4','fictional-orchard/harvest',4,'Long 4','https://github.com/fictional-orchard/harvest/pull/4','fictional-cy','open','success',0,40,2,3,1791190800,1791190800,0,0,1791208800);
+CREATE TABLE sync_states (
+    scope        TEXT    PRIMARY KEY,
+    synced_until INTEGER NOT NULL
+);
+INSERT INTO "sync_states" VALUES('org:fictional-orchard',1791212400);
+CREATE INDEX pull_requests_updated_at ON pull_requests (updated_at);
+CREATE UNIQUE INDEX pull_requests_repo_number ON pull_requests (repo, number);
+COMMIT;

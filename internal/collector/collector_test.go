@@ -34,6 +34,7 @@ func TestCollector_Sync(t *testing.T) {
 			scopes: acme,
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(nil, nil)
+				store.EXPECT().ListUnreadPullRequests(gomock.Any()).Return(nil, nil)
 				store.EXPECT().ListOpenPullRequestIDs(gomock.Any()).Return(nil, nil)
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(time.Time{}, nil)
 				gomock.InOrder(
@@ -53,6 +54,7 @@ func TestCollector_Sync(t *testing.T) {
 			scopes: acme,
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(nil, nil)
+				store.EXPECT().ListUnreadPullRequests(gomock.Any()).Return(nil, nil)
 				store.EXPECT().ListOpenPullRequestIDs(gomock.Any()).Return(nil, nil)
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil)
 				source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", now.Add(-time.Hour-overlap), now).Return(nil, nil)
@@ -76,6 +78,7 @@ func TestCollector_Sync(t *testing.T) {
 			},
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(nil, nil)
+				store.EXPECT().ListUnreadPullRequests(gomock.Any()).Return(nil, nil)
 				store.EXPECT().ListOpenPullRequestIDs(gomock.Any()).Return(nil, nil)
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "user:me").Return(now.Add(-time.Hour), nil)
 				store.EXPECT().GetSyncedUntil(gomock.Any(), multi).Return(time.Time{}, nil)
@@ -144,9 +147,12 @@ func TestCollector_Sync_missingReviewedCode(t *testing.T) {
 			name: "Success one pull request GitHub no longer has does not stop the others",
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(refs, nil)
+				store.EXPECT().ListUnreadPullRequests(gomock.Any()).Return(nil, nil)
+				store.EXPECT().UpsertUnreadPullRequest(gomock.Any(), refs[0]).Return(nil)
 				source.EXPECT().GetPullRequest(gomock.Any(), "acme/gone", 1).Return(nil, errGone)
 				source.EXPECT().GetPullRequest(gomock.Any(), "acme/api", 2).Return(pr, nil)
 				store.EXPECT().UpsertPullRequests(gomock.Any(), []*model.PullRequest{pr}).Return(nil)
+				store.EXPECT().DeleteUnreadPullRequest(gomock.Any(), refs[1]).Return(nil)
 				store.EXPECT().ListOpenPullRequestIDs(gomock.Any()).Return(nil, nil)
 			},
 			want: 1,
@@ -155,6 +161,8 @@ func TestCollector_Sync_missingReviewedCode(t *testing.T) {
 			name: "Error rate limit stops until GitHub's retry time",
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(refs, nil)
+				store.EXPECT().ListUnreadPullRequests(gomock.Any()).Return(nil, nil)
+				store.EXPECT().UpsertUnreadPullRequest(gomock.Any(), refs[0]).Return(nil)
 				source.EXPECT().GetPullRequest(gomock.Any(), "acme/gone", 1).
 					Return(nil, rateLimitedError{resetAt: resetAt})
 			},

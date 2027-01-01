@@ -7,6 +7,38 @@ import (
 	"github.com/Luckystrike561/teampulse/internal/model"
 )
 
+const timelineItemTypes = `[
+    READY_FOR_REVIEW_EVENT, REVIEW_REQUESTED_EVENT, PULL_REQUEST_REVIEW,
+    ISSUE_COMMENT, PULL_REQUEST_COMMIT, MERGED_EVENT
+  ]`
+
+const timelineFields = `
+fragment TimelineFields on PullRequestTimelineItemsConnection {
+  pageInfo { hasNextPage endCursor }
+  nodes {
+    __typename
+    ... on Node { id }
+    ... on ReadyForReviewEvent { createdAt actor { __typename login } }
+    ... on ReviewRequestedEvent {
+      createdAt
+      actor { __typename login }
+      requestedReviewer { __typename ... on User { login } ... on Bot { login } ... on Team { slug } }
+    }
+    ... on PullRequestReview {
+      submittedAt
+      state
+      commit { oid }
+      author { __typename login }
+      comments(first: 50) { nodes { createdAt author { __typename login } } }
+    }
+    ... on IssueComment { createdAt author { __typename login } }
+    ... on PullRequestCommit {
+      commit { authoredDate author { user { __typename login } } }
+    }
+    ... on MergedEvent { createdAt actor { __typename login } }
+  }
+}`
+
 const pullRequestFields = `
 fragment PullRequestFields on PullRequest {
   id
@@ -31,33 +63,8 @@ fragment PullRequestFields on PullRequest {
   commits(last: 1) {
     nodes { commit { statusCheckRollup { state } } }
   }
-  timelineItems(first: 100, itemTypes: [
-    READY_FOR_REVIEW_EVENT, REVIEW_REQUESTED_EVENT, PULL_REQUEST_REVIEW,
-    ISSUE_COMMENT, PULL_REQUEST_COMMIT, MERGED_EVENT
-  ]) {
-    nodes {
-      __typename
-      ... on ReadyForReviewEvent { createdAt actor { __typename login } }
-      ... on ReviewRequestedEvent {
-        createdAt
-        actor { __typename login }
-        requestedReviewer { __typename ... on User { login } ... on Bot { login } ... on Team { slug } }
-      }
-      ... on PullRequestReview {
-        submittedAt
-        state
-        commit { oid }
-        author { __typename login }
-        comments(first: 50) { nodes { createdAt author { __typename login } } }
-      }
-      ... on IssueComment { createdAt author { __typename login } }
-      ... on PullRequestCommit {
-        commit { authoredDate author { user { __typename login } } }
-      }
-      ... on MergedEvent { createdAt actor { __typename login } }
-    }
-  }
-}`
+  timelineItems(first: 100, itemTypes: ` + timelineItemTypes + `) { ...TimelineFields }
+}` + timelineFields
 
 const searchPullRequestsQuery = `
 query SearchPullRequests($query: String!, $first: Int!, $after: String) {
@@ -73,6 +80,17 @@ query GetPullRequest($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) { ...PullRequestFields }
   }
 }` + pullRequestFields
+
+// listTimelineItemsQuery reads the items after the first 100, for one point
+// per 100 items.
+const listTimelineItemsQuery = `
+query ListTimelineItems($id: ID!, $cursor: String!) {
+  node(id: $id) {
+    ... on PullRequest {
+      timelineItems(first: 100, after: $cursor, itemTypes: ` + timelineItemTypes + `) { ...TimelineFields }
+    }
+  }
+}` + timelineFields
 
 // listPullRequestChecksQuery costs one point for up to 100 pull requests,
 // the most GitHub accepts in one query, against one point for each pull
@@ -126,6 +144,37 @@ type repositoryReply struct {
 	} `json:"repository"`
 }
 
+type timelineReply struct {
+	Node *struct {
+		TimelineItems timelinePage `json:"timelineItems"`
+	} `json:"node"`
+}
+
+type timelinePage struct {
+	PageInfo struct {
+		EndCursor   string `json:"endCursor"`
+		HasNextPage bool   `json:"hasNextPage"`
+	} `json:"pageInfo"`
+	Nodes []timelineNode `json:"nodes"`
+}
+
+// appendPage adds the page after p. It leaves out the items p already
+// holds, which GitHub returns again when the timeline changed in between.
+func (p *timelinePage) appendPage(next timelinePage) {
+	known := make(map[string]struct{}, len(p.Nodes))
+	for _, item := range p.Nodes {
+		known[item.ID] = struct{}{}
+	}
+
+	for _, item := range next.Nodes {
+		if _, ok := known[item.ID]; !ok {
+			p.Nodes = append(p.Nodes, item)
+		}
+	}
+
+	p.PageInfo = next.PageInfo
+}
+
 type login struct {
 	Typename string `json:"__typename"`
 	Login    string `json:"login"`
@@ -162,20 +211,18 @@ type pullRequestNode struct {
 			RequestedReviewer *reviewer `json:"requestedReviewer"`
 		} `json:"nodes"`
 	} `json:"reviewRequests"`
-	Commits       headCommit `json:"commits"`
-	TimelineItems struct {
-		Nodes []timelineNode `json:"nodes"`
-	} `json:"timelineItems"`
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	URL          string `json:"url"`
-	State        string `json:"state"`
-	HeadRefOID   string `json:"headRefOid"`
-	Number       int    `json:"number"`
-	Additions    int    `json:"additions"`
-	Deletions    int    `json:"deletions"`
-	ChangedFiles int    `json:"changedFiles"`
-	IsDraft      bool   `json:"isDraft"`
+	Commits       headCommit   `json:"commits"`
+	TimelineItems timelinePage `json:"timelineItems"`
+	ID            string       `json:"id"`
+	Title         string       `json:"title"`
+	URL           string       `json:"url"`
+	State         string       `json:"state"`
+	HeadRefOID    string       `json:"headRefOid"`
+	Number        int          `json:"number"`
+	Additions     int          `json:"additions"`
+	Deletions     int          `json:"deletions"`
+	ChangedFiles  int          `json:"changedFiles"`
+	IsDraft       bool         `json:"isDraft"`
 }
 
 type timelineNode struct {
@@ -197,6 +244,7 @@ type timelineNode struct {
 			User *login `json:"user"`
 		} `json:"author"`
 	} `json:"commit"`
+	ID       string `json:"id"`
 	Typename string `json:"__typename"`
 	State    string `json:"state"`
 }
@@ -230,6 +278,8 @@ func (n *pullRequestNode) toModel() *model.PullRequest {
 		IsDraft:      n.IsDraft,
 		State:        stateOf(n.State),
 		Checks:       n.Commits.checks(),
+
+		HasUnreadEvents: n.TimelineItems.PageInfo.HasNextPage,
 	}
 	if n.MergedAt != nil {
 		pr.MergedAt = *n.MergedAt

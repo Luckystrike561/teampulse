@@ -83,7 +83,8 @@ func NewClient(token string, opts ...Option) *Client {
 
 // ListPullRequests lists the pull requests matching scope (search
 // qualifiers such as "org:acme" or "repo:acme/api") updated between from
-// and to.
+// and to. Those with more than 100 timeline items have HasUnreadEvents set:
+// GetPullRequest reads them whole.
 func (c *Client) ListPullRequests(ctx context.Context, scope string, from, to time.Time) ([]*model.PullRequest, error) {
 	query := fmt.Sprintf("is:pr %s updated:%s..%s",
 		scope, from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339))
@@ -124,7 +125,7 @@ func (c *Client) ListPullRequests(ctx context.Context, scope string, from, to ti
 	}
 }
 
-// GetPullRequest reads one pull request, for webhook-driven refreshes.
+// GetPullRequest reads one pull request with its whole timeline.
 func (c *Client) GetPullRequest(ctx context.Context, repo string, number int) (*model.PullRequest, error) {
 	owner, name, ok := strings.Cut(repo, "/")
 	if !ok {
@@ -140,6 +141,10 @@ func (c *Client) GetPullRequest(ctx context.Context, repo string, number int) (*
 
 	if reply.Repository.PullRequest == nil {
 		return nil, fmt.Errorf("couldn't find pull request %s#%d", repo, number)
+	}
+
+	if err := c.readRestOfTimeline(ctx, reply.Repository.PullRequest); err != nil {
+		return nil, fmt.Errorf("couldn't read the whole timeline of %s#%d: %w", repo, number, err)
 	}
 
 	return reply.Repository.PullRequest.toModel(), nil
@@ -169,6 +174,26 @@ func (c *Client) ListOpenPullRequestChecks(ctx context.Context, ids []string) (m
 	}
 
 	return checks, nil
+}
+
+func (c *Client) readRestOfTimeline(ctx context.Context, pr *pullRequestNode) error {
+	timeline := &pr.TimelineItems
+	for timeline.PageInfo.HasNextPage {
+		var reply timelineReply
+
+		vars := map[string]any{"id": pr.ID, "cursor": timeline.PageInfo.EndCursor}
+		if err := c.do(ctx, listTimelineItemsQuery, vars, &reply); err != nil {
+			return err
+		}
+
+		if reply.Node == nil {
+			return errors.New("GitHub no longer returns the pull request")
+		}
+
+		timeline.appendPage(reply.Node.TimelineItems)
+	}
+
+	return nil
 }
 
 func (c *Client) countPullRequests(ctx context.Context, query string) (int, error) {

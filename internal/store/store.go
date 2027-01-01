@@ -54,7 +54,8 @@ func (s *Store) Close() error {
 }
 
 // UpsertPullRequests stores prs, replacing their timelines and reviewers,
-// in one transaction.
+// in one transaction. It leaves what it holds of those with HasUnreadEvents
+// as is, and lists them as unread instead.
 func (s *Store) UpsertPullRequests(ctx context.Context, prs []*model.PullRequest) error {
 	tx, err := s.conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -72,6 +73,17 @@ func (s *Store) UpsertPullRequests(ctx context.Context, prs []*model.PullRequest
 }
 
 func upsertPullRequest(ctx context.Context, queries *db.Queries, pr *model.PullRequest) error {
+	if pr.HasUnreadEvents {
+		return queries.UpsertUnreadPullRequest(ctx,
+			db.UpsertUnreadPullRequestParams{Repo: pr.Repo, Number: int64(pr.Number)})
+	}
+
+	err := queries.DeleteUnreadPullRequest(ctx,
+		db.DeleteUnreadPullRequestParams{Repo: pr.Repo, Number: int64(pr.Number)})
+	if err != nil {
+		return err
+	}
+
 	if err := queries.UpsertPullRequest(ctx, pullRequestToParams(pr)); err != nil {
 		return err
 	}
@@ -165,6 +177,35 @@ func (s *Store) ListOpenPullRequestsMissingReviewedCode(ctx context.Context) ([]
 	}
 
 	return refs, nil
+}
+
+// ListUnreadPullRequests lists the pull requests whose latest timeline is
+// still to be read whole, the one listed for the longest time first.
+func (s *Store) ListUnreadPullRequests(ctx context.Context) ([]model.PullRequestRef, error) {
+	rows, err := s.queries.ListUnreadPullRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	refs := make([]model.PullRequestRef, 0, len(rows))
+	for _, row := range rows {
+		refs = append(refs, model.PullRequestRef{Repo: row.Repo, Number: int(row.Number)})
+	}
+
+	return refs, nil
+}
+
+// UpsertUnreadPullRequest lists ref as unread, after all the others even
+// when it already was.
+func (s *Store) UpsertUnreadPullRequest(ctx context.Context, ref model.PullRequestRef) error {
+	return s.queries.UpsertUnreadPullRequest(ctx,
+		db.UpsertUnreadPullRequestParams{Repo: ref.Repo, Number: int64(ref.Number)})
+}
+
+// DeleteUnreadPullRequest stops listing ref as unread.
+func (s *Store) DeleteUnreadPullRequest(ctx context.Context, ref model.PullRequestRef) error {
+	return s.queries.DeleteUnreadPullRequest(ctx,
+		db.DeleteUnreadPullRequestParams{Repo: ref.Repo, Number: int64(ref.Number)})
 }
 
 // ListOpenPullRequestIDs lists the IDs of the open pull requests, sorted.
