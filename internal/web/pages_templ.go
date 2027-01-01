@@ -2714,7 +2714,7 @@ func todayPage(meta pageMeta, view todayView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = stat("Merged", strconv.Itoa(view.Overview.Merged), windowTrendHint(view.Filter.WindowDays, view.Overview.Merged, view.Previous.Merged), toneGood).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = stat("Merged", strconv.Itoa(view.Overview.Merged), windowTrendHint(view, func(o insight.Overview) int { return o.Merged }), toneGood).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2726,7 +2726,7 @@ func todayPage(meta pageMeta, view todayView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = stat("Reviews", strconv.Itoa(view.Overview.Reviews), windowTrendHint(view.Filter.WindowDays, view.Overview.Reviews, view.Previous.Reviews), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = stat("Reviews", strconv.Itoa(view.Overview.Reviews), windowTrendHint(view, func(o insight.Overview) int { return o.Reviews }), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -3147,7 +3147,7 @@ func contributorsPage(meta pageMeta, view contributorsView) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = pageHead("Contributors", "Everyone who opened, reviewed, commented or pushed "+scopeSentence(view.Filter, "across all repositories")+", "+windowSentence(view.Filter.WindowDays)+".").Render(templ.WithChildren(ctx, templ_7745c5c3_Var165), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = pageHead("Contributors", contributorsSentence(view)).Render(templ.WithChildren(ctx, templ_7745c5c3_Var165), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -3397,7 +3397,7 @@ func contributorsPage(meta pageMeta, view contributorsView) templ.Component {
 								return templ_7745c5c3_Err
 							}
 						}
-						if delta := columnDelta(person, view.Previous[person.Login], column); delta.Text != "" {
+						if delta := columnDelta(view, person, column); delta.Text != "" {
 							{
 								templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 								templ_7745c5c3_Buffer := templ.GetBuffer()
@@ -4292,27 +4292,27 @@ func personPage(meta pageMeta, view personView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = stat("Opened", strconv.Itoa(view.Stats.Opened), trendHint(view.Stats.Opened, view.Previous.Opened), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = stat("Opened", strconv.Itoa(view.Stats.Opened), trendHint(view, func(s insight.PersonStats) int { return s.Opened }), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = stat("Merged", strconv.Itoa(view.Stats.Merged), trendHint(view.Stats.Merged, view.Previous.Merged), toneGood).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = stat("Merged", strconv.Itoa(view.Stats.Merged), trendHint(view, func(s insight.PersonStats) int { return s.Merged }), toneGood).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = stat("Reviews", strconv.Itoa(view.Stats.Reviews), trendHint(view.Stats.Reviews, view.Previous.Reviews), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = stat("Reviews", strconv.Itoa(view.Stats.Reviews), trendHint(view, func(s insight.PersonStats) int { return s.Reviews }), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = stat("Review comments", strconv.Itoa(view.Stats.ReviewComments), trendHint(view.Stats.ReviewComments, view.Previous.ReviewComments), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = stat("Review comments", strconv.Itoa(view.Stats.ReviewComments), trendHint(view, func(s insight.PersonStats) int { return s.ReviewComments }), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = stat("Commits", strconv.Itoa(view.Stats.Commits), trendHint(view.Stats.Commits, view.Previous.Commits), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = stat("Commits", strconv.Itoa(view.Stats.Commits), trendHint(view, func(s insight.PersonStats) int { return s.Commits }), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = stat("Active days", strconv.Itoa(view.Stats.ActiveDays), trendHint(view.Stats.ActiveDays, view.Previous.ActiveDays), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = stat("Active days", strconv.Itoa(view.Stats.ActiveDays), trendHint(view, func(s insight.PersonStats) int { return s.ActiveDays }), toneNeutral).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

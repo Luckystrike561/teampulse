@@ -117,8 +117,8 @@ func newMux(cfg *config.Config, db *store.Store, sync *collector.Collector) (*ht
 	return mux, nil
 }
 
-func mcpHandler(cfg *config.Config, prs mcpserver.PullRequestLister, syncer mcpserver.Syncer) http.Handler {
-	handler := mcpserver.NewServer(prs, syncer, mcpserver.Settings{
+func mcpHandler(cfg *config.Config, store mcpserver.Store, syncer mcpserver.Syncer) http.Handler {
+	handler := mcpserver.NewServer(store, syncer, mcpserver.Settings{
 		Location:         cfg.Team.Location,
 		Members:          cfg.Team.Members,
 		QuietWorkingDays: cfg.Team.QuietWorkingDays,

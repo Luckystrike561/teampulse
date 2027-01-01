@@ -23,6 +23,20 @@ func (s storedPullRequests) ListPullRequests(context.Context, time.Time) ([]*mod
 	return append([]*model.PullRequest(nil), s...), nil
 }
 
+func (storedPullRequests) ListSyncedRanges(context.Context) ([]model.SyncedRange, error) {
+	return []model.SyncedRange{{From: now.AddDate(-3, 0, 0), To: now, IsCaughtUp: true}}, nil
+}
+
+type storeWithHistory struct {
+	storedPullRequests
+
+	ranges []model.SyncedRange
+}
+
+func (s storeWithHistory) ListSyncedRanges(context.Context) ([]model.SyncedRange, error) {
+	return s.ranges, nil
+}
+
 type idleSyncer struct{}
 
 func (idleSyncer) Trigger() {}
@@ -54,7 +68,13 @@ func stuckPullRequests() storedPullRequests {
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
 
-	server, err := NewServer(stuckPullRequests(), idleSyncer{},
+	return newTestServerOf(t, stuckPullRequests())
+}
+
+func newTestServerOf(t *testing.T, store Store) *Server {
+	t.Helper()
+
+	server, err := NewServer(store, idleSyncer{},
 		Settings{Location: time.UTC, QuietWorkingDays: 3, StuckAfter: 24 * time.Hour})
 	require.NoError(t, err)
 
@@ -66,8 +86,14 @@ func newTestServer(t *testing.T) *Server {
 func request(t *testing.T, path string) *httptest.ResponseRecorder {
 	t.Helper()
 
+	return requestFrom(t, newTestServer(t), path)
+}
+
+func requestFrom(t *testing.T, server *Server, path string) *httptest.ResponseRecorder {
+	t.Helper()
+
 	mux := http.NewServeMux()
-	newTestServer(t).Routes(mux)
+	server.Routes(mux)
 
 	recorder := httptest.NewRecorder()
 	mux.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))

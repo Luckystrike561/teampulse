@@ -59,7 +59,7 @@ flowchart LR
 | Active days | Days with any of the above |
 | Repositories | Repositories they were active in |
 | Off-hours | Share of their activity on weekends or outside 8:00 to 20:00 in `team.time_zone`. Shown on the person page only, as a burnout signal |
-| Trend | The same counts over the window just before, shown as `+2` or `−1` |
+| Trend | The same counts over the window just before, shown as `+2` or `−1`. Without [enough history](#trends-and-history) it is not shown, and the page says so |
 | Bus factor (per repo) | Fewest contributors whose actions add up to half of the repository's |
 | Activity buckets | Charts split the window into calendar days in `team.time_zone`, or weeks for windows over 31 days |
 | Actions (heatmap, sparkline) | Pull requests opened and every timeline event a person is the actor of, bots left out |
@@ -72,6 +72,17 @@ Only the latest verdict of each reviewer counts, and a comment review is not a v
 After an upgrade from a version that did not record which commit was reviewed, a pull request with a verdict that may be outdated shows **unknown** until the first sync has read it again.
 
 Versions up to v0.1.1 kept only the first 100 timeline items. After an upgrade from one of them, the first sync reads every open pull request once more, for about one point each. Merged and closed ones stay as they were stored.
+
+### Trends and history
+
+A trend compares a window with the one just before it, so it needs twice the window: 14 days of history for 7 days, 60 for 30 and 180 for 90. It is shown only when teampulse has read that whole time from GitHub for every scope it syncs. Otherwise the page says **not enough history to compare**. A team that was simply inactive still gets its trends.
+
+- With the default `sync.history_days` of 90, the 90-day view has no trend until teampulse has run for 90 days. Nothing needs to be done: trends appear on their own. **Today** always covers 30 days, so it has its trends right after the first sync.
+- Trends wait for a sync that is catching up, such as an unfinished first one. A sync that fails for less time than the window does not hide them.
+- Raising `sync.history_days` later does not read older data, so it does not bring trends sooner.
+- When teampulse is stopped for longer than `sync.history_days`, the time in between is never read, and history starts again after it.
+- With `scope: viewer`, a newly discovered scope hides trends until it is read, then those its history does not cover. A scope the token no longer reaches stops counting at the next sync. After a restart, the scopes of the latest sync count until the new one has listed them.
+- Versions that did not record where history starts can't prove any. After an upgrade from one of them, trends come back 14 days later for the 7-day window, 60 for 30 days and 180 for 90 days, counted from the last sync before the upgrade.
 
 ### Limits
 
@@ -121,7 +132,7 @@ Settings come from an optional YAML file (`-config teampulse.yaml`, see [teampul
 | `team.stuck_after` | `24h` | How long a pull request waits on the same thing before it is listed as stuck |
 | `team.time_zone` | `UTC` | IANA time zone working hours are judged in, such as `Europe/Paris` |
 | `sync.interval` | `15m` | Time between syncs |
-| `sync.history_days` | `90` | How far back the first sync reads |
+| `sync.history_days` | `90` | How far back the first sync reads. [Trends](#trends-and-history) need twice the window shown |
 | `server.listen_address` | `:8080` | Address to listen on |
 | `server.webhook_secret` / `server.webhook_secret_file` | disabled | Enables `POST /webhook` with this secret |
 | `server.mcp_token` / `server.mcp_token_file` | none | Bearer token `/mcp` requires. Without it `/mcp` is as open as the pages |
@@ -141,14 +152,16 @@ Add an organization (or repository) webhook pointing at `https://<host>/webhook`
 | `get_activity` | For everyone or one `login`: pull requests opened, merged and closed, reviews, actions and median cycle time per day (per week past 31 days), and actions by weekday and hour |
 | `list_check_ins` | People quiet for `team.quiet_working_days`, with their open pull requests and blockers |
 | `list_stuck_pull_requests` | Open pull requests waiting longer than `team.stuck_after`, why, and on whom |
-| `list_contributors` | Every contributor ranked on one metric, with the medians and each person's counts over the window before |
-| `get_person` | One person's stats against the medians and the window before, their pull requests' phases, reviews waiting on them, who reviews them and whom they review, off-hours share |
+| `list_contributors` | Every contributor ranked on one metric, with the medians and, with enough history, each person's counts over the window before |
+| `get_person` | One person's stats against the medians and, with enough history, the window before, their pull requests' phases, reviews waiting on them, who reviews them and whom they review, off-hours share |
 | `list_review_pairs` | Reviews each person gave on each author's pull requests |
 | `list_repositories` | Each repository's open, merged and stuck pull requests, contributors and bus factor |
 | `get_sync_status` | Whether a sync is running and how the latest one ended |
 | `start_sync` | Starts a sync, like **Sync now** |
 
 The read tools take an optional `repo` (`owner/name`) and `window_days` (1 to 365, default 30), except `list_stuck_pull_requests`, which only takes `repo`, and `list_repositories`, which only takes `window_days`. Durations are returned in hours.
+
+`list_contributors` and `get_person` return `has_enough_history`. When it is `false`, `previous` is absent: the window before is [not stored whole](#trends-and-history), which is not the same as no change.
 
 For a local client such as Claude Code:
 

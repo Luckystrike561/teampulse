@@ -34,6 +34,22 @@ func PreviousSince(since, now time.Time) time.Time {
 	return since.Add(-now.Sub(since))
 }
 
+// CoversPreviousWindow reports whether ranges, one per scope, all hold the
+// window as long as [since, now] that ends at since, so that comparing the
+// two windows means something. A scope still catching up does not count: the
+// weeks it has not read yet would look like a drop.
+func CoversPreviousWindow(ranges []model.SyncedRange, since, now time.Time) bool {
+	previousSince := PreviousSince(since, now)
+
+	for _, synced := range ranges {
+		if !synced.IsCaughtUp || synced.From.After(previousSince) || synced.To.Before(since) {
+			return false
+		}
+	}
+
+	return len(ranges) > 0
+}
+
 // PreviousStatsByLogin computes, for each person in current, their stats
 // over the window as long as [since, now] that ends at since. prs must
 // reach back to PreviousSince.

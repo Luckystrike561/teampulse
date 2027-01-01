@@ -31,6 +31,7 @@ func newChecksMocks(t *testing.T, openIDs []string) (*MockSource, *MockStore) {
 
 	ctrl := gomock.NewController(t)
 	source, store := NewMockSource(ctrl), NewMockStore(ctrl)
+	store.EXPECT().UpdateListedScopes(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(nil, nil).AnyTimes()
 	store.EXPECT().ListUnreadPullRequests(gomock.Any()).Return(nil, nil).AnyTimes()
 	store.EXPECT().ListOpenPullRequestIDs(gomock.Any()).DoAndReturn(func(context.Context) ([]string, error) {
@@ -47,7 +48,8 @@ func TestCollector_Sync_checksSkipPullRequestsJustRead(t *testing.T) {
 	source, store := newChecksMocks(t, []string{"PR_1", "PR_2"})
 	store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil).Times(2)
 	store.EXPECT().UpsertPullRequests(gomock.Any(), gomock.Any()).Return(nil).Times(2)
-	store.EXPECT().UpsertSyncedUntil(gomock.Any(), "org:acme", now).Return(nil).Times(2)
+	store.EXPECT().UpsertSyncedRange(gomock.Any(), "org:acme",
+		model.SyncedRange{From: now.Add(-time.Hour - overlap), To: now, IsCaughtUp: true}).Return(nil).Times(2)
 	store.EXPECT().UpdateOpenPullRequestChecks(gomock.Any(), gomock.Any()).Return(nil).Times(2)
 	gomock.InOrder(
 		source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", gomock.Any(), now).

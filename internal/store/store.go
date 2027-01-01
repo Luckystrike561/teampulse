@@ -247,11 +247,6 @@ func (s *Store) GetSyncedUntil(ctx context.Context, scope string) (time.Time, er
 	return timeOf(state.SyncedUntil), nil
 }
 
-// UpsertSyncedUntil records that scope has been synced up to until.
-func (s *Store) UpsertSyncedUntil(ctx context.Context, scope string, until time.Time) error {
-	return s.queries.UpsertSyncState(ctx, db.UpsertSyncStateParams{Scope: scope, SyncedUntil: unixOf(until)})
-}
-
 func unixOf(t time.Time) int64 {
 	if t.IsZero() {
 		return 0

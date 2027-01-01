@@ -31,9 +31,11 @@ const (
 	navRepos          = "repos"
 )
 
-// PullRequestLister reads the stored pull requests.
-type PullRequestLister interface {
+// Store reads the stored pull requests.
+type Store interface {
 	ListPullRequests(ctx context.Context, since time.Time) ([]*model.PullRequest, error)
+	// ListSyncedRanges lists the time each synced scope is stored over.
+	ListSyncedRanges(ctx context.Context) ([]model.SyncedRange, error)
 }
 
 // Syncer runs and reports GitHub syncs.
@@ -52,21 +54,21 @@ type Settings struct {
 
 // Server renders the pages.
 type Server struct {
-	prs      PullRequestLister
+	store    Store
 	syncer   Syncer
 	assets   *staticAssets
 	now      func() time.Time
 	settings Settings
 }
 
-// NewServer returns a server reading pull requests from prs.
-func NewServer(prs PullRequestLister, syncer Syncer, settings Settings) (*Server, error) {
+// NewServer returns a server reading pull requests from store.
+func NewServer(store Store, syncer Syncer, settings Settings) (*Server, error) {
 	assets, err := newStaticAssets(static)
 	if err != nil {
 		return nil, err
 	}
 
-	return &Server{prs: prs, syncer: syncer, assets: assets, settings: settings, now: time.Now}, nil
+	return &Server{store: store, syncer: syncer, assets: assets, settings: settings, now: time.Now}, nil
 }
 
 // Routes registers the pages on mux.
@@ -92,7 +94,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, component templ.
 
 // page is the pull requests a page reads, narrowed to its repository, and
 // every repository seen over its window for the picker. Previous reaches
-// back one more window, for trends.
+// back one more window, for trends, which only HasEnoughHistory makes
+// meaningful.
 type page struct {
 	PullRequests []*model.PullRequest
 	Previous     []*model.PullRequest
@@ -100,13 +103,23 @@ type page struct {
 	Filter       filter
 	Since        time.Time
 	Now          time.Time
+
+	HasEnoughHistory bool
 }
 
 func (s *Server) loadPage(w http.ResponseWriter, r *http.Request, f filter) (page, bool) {
 	now := s.now()
 	since := now.AddDate(0, 0, -f.WindowDays)
 
-	all, err := s.prs.ListPullRequests(r.Context(), insight.PreviousSince(since, now))
+	ranges, err := s.store.ListSyncedRanges(r.Context())
+	if err != nil {
+		slog.ErrorContext(r.Context(), "couldn't list synced ranges", "error", err)
+		http.Error(w, "couldn't load pull requests", http.StatusInternalServerError)
+
+		return page{}, false
+	}
+
+	all, err := s.store.ListPullRequests(r.Context(), insight.PreviousSince(since, now))
 	if err != nil {
 		slog.ErrorContext(r.Context(), "couldn't list pull requests", "error", err)
 		http.Error(w, "couldn't load pull requests", http.StatusInternalServerError)
@@ -128,7 +141,36 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request, f filter) (pag
 		Filter:       f,
 		Since:        since,
 		Now:          now,
+
+		HasEnoughHistory: insight.CoversPreviousWindow(ranges, since, now),
 	}, true
+}
+
+func (p page) previousOverview() *insight.Overview {
+	if !p.HasEnoughHistory {
+		return nil
+	}
+
+	overview := insight.OverviewOf(p.Previous, nil, insight.PreviousSince(p.Since, p.Now), p.Since)
+
+	return &overview
+}
+
+func (p page) previousStatsByLogin(current []insight.PersonStats) map[string]insight.PersonStats {
+	if !p.HasEnoughHistory {
+		return nil
+	}
+
+	return insight.PreviousStatsByLogin(p.Previous, current, p.Since, p.Now)
+}
+
+func (p page) previousStatsOf(person insight.PersonStats) *insight.PersonStats {
+	previous, ok := p.previousStatsByLogin([]insight.PersonStats{person})[person.Login]
+	if !ok {
+		return nil
+	}
+
+	return &previous
 }
 
 func inRepo(prs []*model.PullRequest, repo string) []*model.PullRequest {
@@ -194,7 +236,7 @@ func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
 		Now:              p.Now,
 		Filter:           f,
 		Overview:         insight.OverviewOf(p.PullRequests, stats, p.Since, p.Now),
-		Previous:         insight.OverviewOf(p.Previous, nil, insight.PreviousSince(p.Since, p.Now), p.Since),
+		Previous:         p.previousOverview(),
 		Throughput:       insight.ListBuckets(p.PullRequests, "", s.timeline(p, bucketDays)),
 		CycleTrend:       insight.ListBuckets(p.PullRequests, "", s.timeline(p, cycleTrendBucketDays)),
 		Blockers:         insight.ListBlockerCounts(p.PullRequests),
@@ -237,7 +279,7 @@ func (s *Server) handleContributors(w http.ResponseWriter, r *http.Request) {
 		Filter:      p.Filter,
 		TimeZone:    s.settings.Location.String(),
 		Stats:       stats,
-		Previous:    insight.PreviousStatsByLogin(p.Previous, stats, p.Since, p.Now),
+		Previous:    p.previousStatsByLogin(stats),
 		Medians:     insight.MediansOf(stats),
 		ReviewPairs: insight.ListReviewPairs(p.PullRequests, p.Since, p.Now),
 		Heatmap:     insight.HeatmapOf(p.PullRequests, "", p.Since, p.Now, s.settings.Location),
@@ -280,7 +322,7 @@ func (s *Server) handlePerson(w http.ResponseWriter, r *http.Request) {
 		Now:             p.Now,
 		Filter:          p.Filter,
 		Stats:           person,
-		Previous:        insight.PreviousStatsByLogin(p.Previous, []insight.PersonStats{person}, p.Since, p.Now)[login],
+		Previous:        p.previousStatsOf(person),
 		Medians:         insight.MediansOf(everyone),
 		Authored:        insight.ListAuthored(p.PullRequests, login, p.Since, p.Now),
 		AwaitingThem:    insight.ListAwaitingReview(p.PullRequests, login, p.Now),

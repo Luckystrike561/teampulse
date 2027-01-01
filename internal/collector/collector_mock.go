@@ -184,6 +184,20 @@ func (mr *MockStoreMockRecorder) ListUnreadPullRequests(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListUnreadPullRequests", reflect.TypeOf((*MockStore)(nil).ListUnreadPullRequests), ctx)
 }
 
+// UpdateListedScopes mocks base method.
+func (m *MockStore) UpdateListedScopes(ctx context.Context, scopes []string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateListedScopes", ctx, scopes)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateListedScopes indicates an expected call of UpdateListedScopes.
+func (mr *MockStoreMockRecorder) UpdateListedScopes(ctx, scopes any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateListedScopes", reflect.TypeOf((*MockStore)(nil).UpdateListedScopes), ctx, scopes)
+}
+
 // UpdateOpenPullRequestChecks mocks base method.
 func (m *MockStore) UpdateOpenPullRequestChecks(ctx context.Context, checks map[string]model.CheckState) error {
 	m.ctrl.T.Helper()
@@ -212,18 +226,18 @@ func (mr *MockStoreMockRecorder) UpsertPullRequests(ctx, prs any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertPullRequests", reflect.TypeOf((*MockStore)(nil).UpsertPullRequests), ctx, prs)
 }
 
-// UpsertSyncedUntil mocks base method.
-func (m *MockStore) UpsertSyncedUntil(ctx context.Context, scope string, until time.Time) error {
+// UpsertSyncedRange mocks base method.
+func (m *MockStore) UpsertSyncedRange(ctx context.Context, scope string, read model.SyncedRange) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpsertSyncedUntil", ctx, scope, until)
+	ret := m.ctrl.Call(m, "UpsertSyncedRange", ctx, scope, read)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// UpsertSyncedUntil indicates an expected call of UpsertSyncedUntil.
-func (mr *MockStoreMockRecorder) UpsertSyncedUntil(ctx, scope, until any) *gomock.Call {
+// UpsertSyncedRange indicates an expected call of UpsertSyncedRange.
+func (mr *MockStoreMockRecorder) UpsertSyncedRange(ctx, scope, read any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertSyncedUntil", reflect.TypeOf((*MockStore)(nil).UpsertSyncedUntil), ctx, scope, until)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertSyncedRange", reflect.TypeOf((*MockStore)(nil).UpsertSyncedRange), ctx, scope, read)
 }
 
 // UpsertUnreadPullRequest mocks base method.
