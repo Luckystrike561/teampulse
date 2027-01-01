@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -61,6 +62,39 @@ func TestStore_UpsertPullRequests(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []*model.PullRequest{open, merged}, got)
+}
+
+func TestStore_UpdateOpenPullRequestChecks(t *testing.T) {
+	t.Parallel()
+
+	updated := time.Date(2026, time.October, 5, 9, 0, 0, 0, time.UTC)
+	newPullRequest := func(number int, state model.PullRequestState) *model.PullRequest {
+		return &model.PullRequest{
+			ID: fmt.Sprintf("PR_%d", number), Repo: "acme/api", Number: number, State: state,
+			Checks: model.CheckStatePending, CreatedAt: updated, UpdatedAt: updated,
+			Events: []model.Event{{At: updated, Kind: model.EventKindComment, Actor: "bob"}},
+		}
+	}
+	open, other := newPullRequest(1, model.PullRequestStateOpen), newPullRequest(2, model.PullRequestStateOpen)
+	merged, closed := newPullRequest(3, model.PullRequestStateMerged), newPullRequest(4, model.PullRequestStateClosed)
+	prs := []*model.PullRequest{closed, other, merged, open}
+	store := openTestStore(t)
+	require.NoError(t, store.UpsertPullRequests(t.Context(), prs))
+
+	ids, err := store.ListOpenPullRequestIDs(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, store.UpdateOpenPullRequestChecks(t.Context(), map[string]model.CheckState{
+		"PR_1": model.CheckStateSuccess, "PR_3": model.CheckStateFailure, "PR_4": model.CheckStateFailure,
+		"PR_5": model.CheckStateFailure,
+	}))
+
+	got, err := store.ListPullRequests(t.Context(), time.Time{})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"PR_1", "PR_2"}, ids)
+
+	open.Checks = model.CheckStateSuccess
+	assert.Equal(t, []*model.PullRequest{open, other, merged, closed}, got)
 }
 
 func TestStore_SyncedUntil(t *testing.T) {

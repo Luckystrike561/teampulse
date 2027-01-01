@@ -21,6 +21,15 @@ JOIN pull_request_events e ON e.pull_request_id = p.id
 WHERE p.state = 'open' AND e.kind = 'reviewed' AND e.reviewed_code = 'unspecified'
 ORDER BY p.repo, p.number;
 
+-- name: ListOpenPullRequestIDs :many
+SELECT id FROM pull_requests
+WHERE state = 'open'
+ORDER BY id;
+
+-- name: UpdateOpenPullRequestChecks :exec
+UPDATE pull_requests SET checks = sqlc.arg(checks)
+WHERE id = sqlc.arg(id) AND state = 'open';
+
 -- name: UpsertPullRequest :exec
 INSERT INTO pull_requests (
     id, repo, number, title, url, author, state, checks, is_draft,

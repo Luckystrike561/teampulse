@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -18,12 +20,18 @@ import (
 // Source fetches pull requests from GitHub.
 type Source interface {
 	ListPullRequests(ctx context.Context, scope string, from, to time.Time) ([]*model.PullRequest, error)
+	// ListOpenPullRequestChecks returns the CI state of the pull requests of
+	// ids that are still open, by ID.
+	ListOpenPullRequestChecks(ctx context.Context, ids []string) (map[string]model.CheckState, error)
 	GetPullRequest(ctx context.Context, repo string, number int) (*model.PullRequest, error)
 }
 
 // Store persists pull requests and how far the sync got.
 type Store interface {
 	ListOpenPullRequestsMissingReviewedCode(ctx context.Context) ([]model.PullRequestRef, error)
+	// ListOpenPullRequestIDs lists IDs in the same order at every call.
+	ListOpenPullRequestIDs(ctx context.Context) ([]string, error)
+	UpdateOpenPullRequestChecks(ctx context.Context, checks map[string]model.CheckState) error
 	UpsertPullRequests(ctx context.Context, prs []*model.PullRequest) error
 	GetSyncedUntil(ctx context.Context, scope string) (time.Time, error)
 	UpsertSyncedUntil(ctx context.Context, scope string, until time.Time) error
@@ -36,6 +44,8 @@ const (
 	// overlap re-reads the end of the previous sync, because GitHub's search
 	// index lags behind updates by up to a few minutes.
 	overlap = 15 * time.Minute
+	// checksBatchSize is the most pull requests GitHub reads by ID at once.
+	checksBatchSize = 100
 	// minPauseWait keeps Run from spinning when a pause ends as it is read.
 	minPauseWait = time.Second
 )
@@ -79,6 +89,15 @@ type Collector struct {
 	history time.Duration
 	chunk   time.Duration
 	mu      sync.Mutex
+
+	// readInSync holds the IDs of the pull requests stored in full since the
+	// current sync started. storeMu guards it, and is held while storing, so
+	// that a check status read earlier never replaces what a webhook stored.
+	readInSync map[string]struct{}
+	storeMu    sync.Mutex
+	// lastCheckedID is where the previous refresh of the checks stopped. Only
+	// Sync uses it, and Sync never runs twice at once.
+	lastCheckedID string
 }
 
 // Option configures a Collector.
@@ -105,6 +124,8 @@ func NewCollector(source Source, store Store, scopes ScopeResolver, opts ...Opti
 		chunk:   defaultChunk,
 		now:     time.Now,
 		trigger: make(chan struct{}, 1),
+
+		readInSync: map[string]struct{}{},
 	}
 	for _, opt := range opts {
 		opt(collector)
@@ -117,8 +138,12 @@ func NewCollector(source Source, store Store, scopes ScopeResolver, opts ...Opti
 // updated since its previous sync, a week at a time, and returns how many it
 // stored. A scope never synced before reads the whole history. Open pull
 // requests stored without ReviewedCode are then re-read one by one, since no
-// search returns them until they change.
+// search returns them until they change. Last, the CI state of every open
+// pull request this sync has not read is refreshed, since a finishing check
+// does not change the date the search uses. Calls must not overlap.
 func (c *Collector) Sync(ctx context.Context) (int, error) {
+	c.forgetReadInSync()
+
 	scopes, err := c.scopes(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("couldn't list scopes: %w", err)
@@ -140,8 +165,13 @@ func (c *Collector) Sync(ctx context.Context) (int, error) {
 	}
 
 	refreshed, err := c.refreshMissingReviewedCode(ctx)
+	synced += refreshed
 
-	return synced + refreshed, err
+	if err != nil {
+		return synced, err
+	}
+
+	return synced, c.refreshChecks(ctx)
 }
 
 // Refresh re-reads one pull request, after a webhook said it changed.
@@ -151,7 +181,7 @@ func (c *Collector) Refresh(ctx context.Context, repo string, number int) error 
 		return fmt.Errorf("couldn't fetch %s#%d: %w", repo, number, err)
 	}
 
-	if err := c.store.UpsertPullRequests(ctx, []*model.PullRequest{pr}); err != nil {
+	if err := c.storePullRequests(ctx, []*model.PullRequest{pr}); err != nil {
 		return fmt.Errorf("couldn't store %s#%d: %w", repo, number, err)
 	}
 
@@ -269,7 +299,7 @@ func (c *Collector) syncScope(ctx context.Context, scope string) (int, error) {
 				from.Format(time.DateOnly), to.Format(time.DateOnly), err)
 		}
 
-		if err := c.store.UpsertPullRequests(ctx, prs); err != nil {
+		if err := c.storePullRequests(ctx, prs); err != nil {
 			return synced, fmt.Errorf("couldn't store pull requests: %w", err)
 		}
 
@@ -312,4 +342,94 @@ func (c *Collector) refreshMissingReviewedCode(ctx context.Context) (int, error)
 	}
 
 	return refreshed, nil
+}
+
+// refreshChecks starts after the last pull request the previous refresh
+// reached, so that pauses and failures never keep the same ones from being
+// read.
+func (c *Collector) refreshChecks(ctx context.Context) error {
+	ids, err := c.store.ListOpenPullRequestIDs(ctx)
+	if err != nil {
+		return fmt.Errorf("couldn't list open pull requests: %w", err)
+	}
+
+	for batch := range slices.Chunk(c.listUnreadFromLastChecked(ids), checksBatchSize) {
+		err := c.refreshChecksOf(ctx, batch)
+
+		var paused retryLater
+		if ctx.Err() != nil || errors.As(err, &paused) {
+			return err
+		}
+
+		c.lastCheckedID = batch[len(batch)-1]
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (c *Collector) refreshChecksOf(ctx context.Context, ids []string) error {
+	checks, err := c.source.ListOpenPullRequestChecks(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("couldn't read the checks of %d pull requests: %w", len(ids), err)
+	}
+
+	c.storeMu.Lock()
+	defer c.storeMu.Unlock()
+
+	maps.DeleteFunc(checks, func(id string, _ model.CheckState) bool { return c.isReadInSync(id) })
+
+	if err := c.store.UpdateOpenPullRequestChecks(ctx, checks); err != nil {
+		return fmt.Errorf("couldn't store the checks of %d pull requests: %w", len(checks), err)
+	}
+
+	return nil
+}
+
+// listUnreadFromLastChecked lists the sorted ids this sync has not read,
+// those after lastCheckedID first.
+func (c *Collector) listUnreadFromLastChecked(ids []string) []string {
+	c.storeMu.Lock()
+	defer c.storeMu.Unlock()
+
+	unread := slices.DeleteFunc(ids, c.isReadInSync)
+
+	start, isFound := slices.BinarySearch(unread, c.lastCheckedID)
+	if isFound {
+		start++
+	}
+
+	return slices.Concat(unread[start:], unread[:start])
+}
+
+func (c *Collector) storePullRequests(ctx context.Context, prs []*model.PullRequest) error {
+	c.storeMu.Lock()
+	defer c.storeMu.Unlock()
+
+	if err := c.store.UpsertPullRequests(ctx, prs); err != nil {
+		return err
+	}
+
+	for _, pr := range prs {
+		c.readInSync[pr.ID] = struct{}{}
+	}
+
+	return nil
+}
+
+func (c *Collector) forgetReadInSync() {
+	c.storeMu.Lock()
+	defer c.storeMu.Unlock()
+
+	clear(c.readInSync)
+}
+
+// isReadInSync must be called with storeMu held.
+func (c *Collector) isReadInSync(id string) bool {
+	_, ok := c.readInSync[id]
+
+	return ok
 }

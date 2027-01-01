@@ -37,10 +37,11 @@ type fakePullRequest struct {
 type fakeQuery struct {
 	Query     string `json:"query"`
 	Variables struct {
-		Query  string `json:"query"`
-		Owner  string `json:"owner"`
-		Name   string `json:"name"`
-		Number int    `json:"number"`
+		Query  string   `json:"query"`
+		Owner  string   `json:"owner"`
+		Name   string   `json:"name"`
+		IDs    []string `json:"ids"`
+		Number int      `json:"number"`
 	} `json:"variables"`
 }
 
@@ -51,6 +52,7 @@ type fakeGitHub struct {
 	outage       http.HandlerFunc
 	pullRequests []*fakePullRequest
 	refetched    []int
+	checksRead   []string
 	mu           sync.Mutex
 }
 
@@ -116,6 +118,19 @@ func (g *fakeGitHub) updatePullRequest(number int, change func(*fakePullRequest)
 	}
 }
 
+// finishChecks changes the CI status of a pull request without touching its
+// updated date, as GitHub does when a check finishes.
+func (g *fakeGitHub) finishChecks(number int, checks string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	for _, pr := range g.pullRequests {
+		if pr.number == number {
+			pr.checks = checks
+		}
+	}
+}
+
 // breakWith makes outage answer every query from now on.
 func (g *fakeGitHub) breakWith(outage http.HandlerFunc) {
 	g.mu.Lock()
@@ -131,6 +146,15 @@ func (g *fakeGitHub) listRefetched() []int {
 	defer g.mu.Unlock()
 
 	return slices.Clone(g.refetched)
+}
+
+// listChecksRead lists the IDs of the pull requests only the CI status of
+// was asked for.
+func (g *fakeGitHub) listChecksRead() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return slices.Clone(g.checksRead)
 }
 
 func (g *fakeGitHub) currentOutage() http.HandlerFunc {
@@ -158,6 +182,10 @@ func (g *fakeGitHub) answer(query fakeQuery) (jsonObject, error) {
 
 		return jsonObject{"repository": jsonObject{"pullRequest": g.find(
 			query.Variables.Owner+"/"+query.Variables.Name, query.Variables.Number)}}, nil
+	case strings.Contains(query.Query, "query ListPullRequestChecks("):
+		g.checksRead = append(g.checksRead, query.Variables.IDs...)
+
+		return jsonObject{"nodes": g.findByID(query.Variables.IDs)}, nil
 	default:
 		return nil, fmt.Errorf("couldn't answer unexpected query %q", query.Query)
 	}
@@ -194,6 +222,23 @@ func (g *fakeGitHub) find(repo string, number int) jsonObject {
 	return nil
 }
 
+// findByID answers in the order of ids, null for the ones it does not hold.
+func (g *fakeGitHub) findByID(ids []string) []jsonObject {
+	found := make([]jsonObject, len(ids))
+
+	for _, pr := range g.pullRequests {
+		if i := slices.Index(ids, pr.id()); i >= 0 {
+			found[i] = pr.toGraphQL()
+		}
+	}
+
+	return found
+}
+
+func (p *fakePullRequest) id() string {
+	return fmt.Sprintf("PR_%d", p.number)
+}
+
 func (p *fakePullRequest) toGraphQL() jsonObject {
 	requests := make([]jsonObject, 0, len(p.reviewers))
 	for _, login := range p.reviewers {
@@ -201,7 +246,7 @@ func (p *fakePullRequest) toGraphQL() jsonObject {
 	}
 
 	pr := jsonObject{
-		"id":             fmt.Sprintf("PR_%d", p.number),
+		"id":             p.id(),
 		"number":         p.number,
 		"title":          p.title,
 		"url":            fmt.Sprintf("https://github.com/%s/pull/%d", p.repo, p.number),

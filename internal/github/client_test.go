@@ -288,6 +288,116 @@ func TestClient_rateLimit_retryAfter(t *testing.T) {
 	assert.WithinDuration(t, before.Add(2*time.Minute), rateLimitErr.RetryAt(), 5*time.Second)
 }
 
+func TestClient_ListOpenPullRequestChecks(t *testing.T) {
+	t.Parallel()
+
+	ids := []string{"PR_1", "PR_2"}
+	node := func(id, state, rollup string) string {
+		return `{"id":"` + id + `","state":"` + state + `","commits":{"nodes":[
+			{"commit":{"statusCheckRollup":` + rollup + `}}]}}`
+	}
+	passing := node("PR_2", "OPEN", `{"state":"SUCCESS"}`)
+
+	cases := []struct {
+		name    string
+		body    string
+		want    map[string]model.CheckState
+		wantErr string
+	}{
+		{
+			name: "Success open pull requests, with and without checks",
+			body: `{"data":{"nodes":[` + node("PR_1", "OPEN", "null") + `,` + passing + `]}}`,
+			want: map[string]model.CheckState{"PR_1": model.CheckStateUnspecified, "PR_2": model.CheckStateSuccess},
+		},
+		{
+			name: "Success merged pull request left out",
+			body: `{"data":{"nodes":[` + node("PR_1", "MERGED", `{"state":"SUCCESS"}`) + `,` + passing + `]}}`,
+			want: map[string]model.CheckState{"PR_2": model.CheckStateSuccess},
+		},
+		{
+			name: "Success closed pull request left out",
+			body: `{"data":{"nodes":[` + node("PR_1", "CLOSED", `{"state":"SUCCESS"}`) + `,` + passing + `]}}`,
+			want: map[string]model.CheckState{"PR_2": model.CheckStateSuccess},
+		},
+		{
+			name: "Success pull request GitHub no longer returns does not hide the others",
+			body: `{"data":{"nodes":[null,` + passing + `]},"errors":[{"type":"NOT_FOUND","path":["nodes",0],
+				"message":"Could not resolve to a node with the global id of 'PR_1'."}]}`,
+			want: map[string]model.CheckState{"PR_2": model.CheckStateSuccess},
+		},
+		{
+			name: "Success checks the token cannot read are left out rather than cleared",
+			body: `{"data":{"nodes":[` + node("PR_1", "OPEN", "null") + `,` + passing + `]},"errors":[{"type":"FORBIDDEN",
+				"path":["nodes",0,"commits","nodes",0,"commit","statusCheckRollup"],"message":"not accessible"}]}`,
+			want: map[string]model.CheckState{"PR_2": model.CheckStateSuccess},
+		},
+		{
+			name: "Error the whole query fails",
+			body: `{"errors":[{"type":"ARGUMENT_LIMIT","path":["nodes"],"message":"too many node ids"}]}`,
+
+			wantErr: "couldn't query GitHub: too many node ids",
+		},
+		{
+			name:    "Error rate limit",
+			body:    `{"errors":[{"type":"RATE_LIMIT","message":"API rate limit exceeded"}]}`,
+			wantErr: "rate limited by GitHub until ",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req graphqlRequest
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+				assert.Equal(t, []any{"PR_1", "PR_2"}, req.Variables["ids"])
+
+				_, _ = w.Write([]byte(c.body))
+			}))
+			defer server.Close()
+
+			got, err := NewClient("token", WithEndpoint(server.URL)).ListOpenPullRequestChecks(t.Context(), ids)
+
+			if c.wantErr == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, c.wantErr)
+			}
+
+			assert.Equal(t, c.want, got)
+		})
+	}
+}
+
+func TestClient_ListOpenPullRequestChecks_keepsReserve(t *testing.T) {
+	t.Parallel()
+
+	calls := 0
+	resetAt := time.Now().Add(time.Hour).Truncate(time.Second)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+
+		w.Header().Set("X-Ratelimit-Limit", "5000")
+		w.Header().Set("X-Ratelimit-Remaining", "2499")
+		w.Header().Set("X-Ratelimit-Reset", strconv.FormatInt(resetAt.Unix(), 10))
+		_, _ = w.Write([]byte(`{"data":{"nodes":[null]}}`))
+	}))
+	defer server.Close()
+
+	client := NewClient("token", WithEndpoint(server.URL), WithRateLimitReserve(50))
+	_, err := client.ListOpenPullRequestChecks(t.Context(), []string{"PR_1"})
+	require.NoError(t, err)
+
+	_, err = client.ListOpenPullRequestChecks(t.Context(), []string{"PR_1"})
+
+	var rateLimitErr *RateLimitError
+	require.ErrorAs(t, err, &rateLimitErr)
+	assert.True(t, rateLimitErr.IsReserve)
+	assert.Equal(t, resetAt, rateLimitErr.RetryAt())
+	assert.Equal(t, 1, calls)
+}
+
 func TestClient_ListViewerScopes(t *testing.T) {
 	t.Parallel()
 

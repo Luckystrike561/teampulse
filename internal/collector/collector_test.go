@@ -34,6 +34,7 @@ func TestCollector_Sync(t *testing.T) {
 			scopes: acme,
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(nil, nil)
+				store.EXPECT().ListOpenPullRequestIDs(gomock.Any()).Return(nil, nil)
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(time.Time{}, nil)
 				gomock.InOrder(
 					source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", now.Add(-10*24*time.Hour), now.Add(-3*24*time.Hour)).
@@ -52,6 +53,7 @@ func TestCollector_Sync(t *testing.T) {
 			scopes: acme,
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(nil, nil)
+				store.EXPECT().ListOpenPullRequestIDs(gomock.Any()).Return(nil, nil)
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil)
 				source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", now.Add(-time.Hour-overlap), now).Return(nil, nil)
 				store.EXPECT().UpsertPullRequests(gomock.Any(), gomock.Len(0)).Return(nil)
@@ -74,6 +76,7 @@ func TestCollector_Sync(t *testing.T) {
 			},
 			setup: func(source *MockSource, store *MockStore) {
 				store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(nil, nil)
+				store.EXPECT().ListOpenPullRequestIDs(gomock.Any()).Return(nil, nil)
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "user:me").Return(now.Add(-time.Hour), nil)
 				store.EXPECT().GetSyncedUntil(gomock.Any(), multi).Return(time.Time{}, nil)
 				gomock.InOrder(
@@ -144,6 +147,7 @@ func TestCollector_Sync_missingReviewedCode(t *testing.T) {
 				source.EXPECT().GetPullRequest(gomock.Any(), "acme/gone", 1).Return(nil, errGone)
 				source.EXPECT().GetPullRequest(gomock.Any(), "acme/api", 2).Return(pr, nil)
 				store.EXPECT().UpsertPullRequests(gomock.Any(), []*model.PullRequest{pr}).Return(nil)
+				store.EXPECT().ListOpenPullRequestIDs(gomock.Any()).Return(nil, nil)
 			},
 			want: 1,
 		},

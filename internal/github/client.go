@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -144,6 +145,32 @@ func (c *Client) GetPullRequest(ctx context.Context, repo string, number int) (*
 	return reply.Repository.PullRequest.toModel(), nil
 }
 
+// ListOpenPullRequestChecks reads the CI state of up to 100 pull requests by
+// ID. It leaves out the ones no longer open, and the ones GitHub does not
+// return, such as those of a deleted repository.
+func (c *Client) ListOpenPullRequestChecks(ctx context.Context, ids []string) (map[string]model.CheckState, error) {
+	var reply checksReply
+
+	err := c.do(ctx, listPullRequestChecksQuery, map[string]any{"ids": ids}, &reply)
+	if partial, ok := errors.AsType[*partialReplyError](err); ok {
+		err = partial.decodeNodes(ctx, ids, &reply)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	checks := make(map[string]model.CheckState, len(reply.Nodes))
+
+	for _, node := range reply.Nodes {
+		if node != nil && stateOf(node.State) == model.PullRequestStateOpen {
+			checks[node.ID] = node.Commits.checks()
+		}
+	}
+
+	return checks, nil
+}
+
 func (c *Client) countPullRequests(ctx context.Context, query string) (int, error) {
 	var reply struct {
 		Search struct {
@@ -166,6 +193,53 @@ type graphqlRequest struct {
 type graphqlError struct {
 	Type    string `json:"type"`
 	Message string `json:"message"`
+	// Path leads to the field the error is about, with names and indexes.
+	Path []any `json:"path"`
+}
+
+// nodeIndex is the position of the node the error is about in a nodes(ids:)
+// query, false when it is about the whole query.
+func (e *graphqlError) nodeIndex() (int, bool) {
+	if len(e.Path) < 2 || e.Path[0] != "nodes" {
+		return 0, false
+	}
+
+	index, ok := e.Path[1].(float64)
+
+	return int(index), ok
+}
+
+// partialReplyError is a reply with errors, and the data GitHub could still
+// read.
+type partialReplyError struct {
+	data   json.RawMessage
+	errors []graphqlError
+}
+
+func (e *partialReplyError) Error() string {
+	return "couldn't query GitHub: " + e.errors[0].Message
+}
+
+// decodeNodes decodes the nodes GitHub could read, and logs and clears the
+// others. It returns e when an error is not about a single node.
+func (e *partialReplyError) decodeNodes(ctx context.Context, ids []string, into *checksReply) error {
+	if err := json.Unmarshal(e.data, into); err != nil {
+		return e
+	}
+
+	for _, nodeError := range e.errors {
+		index, ok := nodeError.nodeIndex()
+		if !ok || index >= len(into.Nodes) || index >= len(ids) {
+			return e
+		}
+
+		into.Nodes[index] = nil
+
+		slog.WarnContext(ctx, "couldn't read the checks of a pull request", "error", nodeError.Message,
+			"pull_request_id", ids[index])
+	}
+
+	return nil
 }
 
 type graphqlReply struct {
@@ -228,7 +302,7 @@ func decodeReply(resp *http.Response, into any) error {
 			return ErrRateLimited
 		}
 
-		return fmt.Errorf("couldn't query GitHub: %s", reply.Errors[0].Message)
+		return &partialReplyError{data: reply.Data, errors: reply.Errors}
 	}
 
 	if err := json.Unmarshal(reply.Data, into); err != nil {
