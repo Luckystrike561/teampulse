@@ -43,3 +43,9 @@ type SyncState struct {
 	Scope       string
 	SyncedUntil int64
 }
+
+type UnreadPullRequest struct {
+	Position int64
+	Repo     string
+	Number   int64
+}

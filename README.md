@@ -31,8 +31,8 @@ flowchart LR
     I --> MCP[mcpserver: MCP tools]
 ```
 
-- The **collector** searches `is:pr <scope> updated:<from>..<to>` one week at a time (GitHub caps a search at 1,000 results) and stores each pull request with its timeline: ready for review, review requests, reviews and their comments, conversation comments, commits, merge, and the CI state of the head commit. The first run reads `history_days` back. Later runs resume where the previous one stopped, every `sync.interval` or when **Sync now** is pressed. A finishing check does not change the `updated` date of its pull request, so each sync ends by reading the CI state of the other open pull requests, 100 per query.
-- **GitHub's rate limit** is shared by every token of your account (5,000 GraphQL points an hour), so teampulse spends it carefully. Each search first asks for a one-point count and only fetches when something changed, sized to what it found, so a quiet 15-minute sync costs a point per scope, plus one per 100 open pull requests for their CI state. It reads the budget GitHub reports with every reply and pauses once less than `github.rate_limit_reserve_percent` is left, leaving the rest to your other tools. When GitHub refuses a query anyway, it waits for the time GitHub asks for. A paused sync shows **Paused until** in the top bar and resumes where it stopped.
+- The **collector** searches `is:pr <scope> updated:<from>..<to>` one week at a time (GitHub caps a search at 1,000 results) and stores each pull request with its timeline: ready for review, review requests, reviews and their comments, conversation comments, commits, merge, and the CI state of the head commit. A search returns the first 100 timeline items of each pull request. One with more is stored only once its whole timeline is read, on its own at the end of the same sync. The first run reads `history_days` back. Later runs resume where the previous one stopped, every `sync.interval` or when **Sync now** is pressed. A finishing check does not change the `updated` date of its pull request, so each sync ends by reading the CI state of the other open pull requests, 100 per query.
+- **GitHub's rate limit** is shared by every token of your account (5,000 GraphQL points an hour), so teampulse spends it carefully. Each search first asks for a one-point count and only fetches when something changed, sized to what it found, so a quiet 15-minute sync costs a point per scope, plus one per 100 open pull requests for their CI state. A pull request with more than 100 timeline items costs one more point per 100 items each time it changes. It reads the budget GitHub reports with every reply and pauses once less than `github.rate_limit_reserve_percent` is left, leaving the rest to your other tools. When GitHub refuses a query anyway, it waits for the time GitHub asks for. A paused sync shows **Paused until** in the top bar and resumes where it stopped.
 - With `scope: viewer`, the collector asks GitHub at the start of every sync which repositories the token can reach. It syncs `user:<you>`, one `org:<name>` per organization you belong to, and a `repo:<owner/name>` for each remaining repository you own or collaborate on. Every scope keeps its own sync progress, so a newly discovered repository gets a full history backfill while known ones resume where they stopped.
 - The **webhook** (optional) refetches the one pull request a `pull_request`, `pull_request_review`, `pull_request_review_comment`, `issue_comment` or `check_suite` delivery is about, so pages stay current between syncs.
 - **insight** is pure Go over the stored pull requests: phases of a pull request, what an open one waits for, per-person and per-repository stats, ranking, medians and check-ins.
@@ -71,10 +71,13 @@ Only the latest verdict of each reviewer counts, and a comment review is not a v
 
 After an upgrade from a version that did not record which commit was reviewed, a pull request with a verdict that may be outdated shows **unknown** until the first sync has read it again.
 
+Versions up to v0.1.1 kept only the first 100 timeline items. After an upgrade from one of them, the first sync reads every open pull request once more, for about one point each. Merged and closed ones stay as they were stored.
+
 ### Limits
 
 - Only pull request activity counts. Commits pushed straight to a branch without a pull request, issue work and anything outside GitHub are invisible, so a quiet person may simply be busy elsewhere. Use the check-in list as a prompt to talk, not as a verdict.
-- Each pull request reads its first 100 timeline items and 50 comments per review.
+- Each pull request reads 50 comments per review and 20 requested reviewers.
+- When the whole timeline of a pull request can't be read, the one stored before stays, or the pull request is missing if it was never stored. Every sync tries again, after the others that are waiting, and logs a warning. This goes on for a pull request GitHub no longer returns.
 - GitHub records a reply in a review thread as a review, so heavy thread discussions raise the review count.
 - GitHub dates commits, not pushes. After a push that leaves only commits older than the last review, a blocker is counted from that review.
 - Review requests to a team show the team slug as the reviewer.
@@ -169,7 +172,7 @@ templ, sqlc and mockgen are Go tool dependencies (`go tool templ`), so no separa
 
 The container image and the GitHub releases are published only after the tests, the lint and the generated code check pass on the same commit.
 
-To change the database schema, add the next numbered file to `internal/store/migrations`, such as `0003_add_labels.up.sql`. At each start, teampulse applies the migrations the database does not have yet, in order and each in its own transaction, and records the number of the last one in SQLite's `user_version`. A migration that fails is undone and stops the start with an error naming it. Foreign keys stay on while a migration runs, so dropping `pull_requests` would also delete the events and reviewers that reference it. Never edit a released migration: databases that already have it will not run it again.
+To change the database schema, add the next numbered file to `internal/store/migrations`, such as `0004_add_labels.up.sql`. At each start, teampulse applies the migrations the database does not have yet, in order and each in its own transaction, and records the number of the last one in SQLite's `user_version`. A migration that fails is undone and stops the start with an error naming it. Foreign keys stay on while a migration runs, so dropping `pull_requests` would also delete the events and reviewers that reference it. Never edit a released migration: databases that already have it will not run it again.
 
 | Path | Role |
 |---|---|

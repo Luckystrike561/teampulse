@@ -3,9 +3,12 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -15,7 +18,11 @@ import (
 const (
 	fakeToken = "fictional-github-token"
 	fakeOwner = "fictional-orchard"
+
+	timelinePageSize = 100
 )
+
+var queryName = regexp.MustCompile(`query (\w+)`)
 
 type jsonObject map[string]any
 
@@ -40,6 +47,8 @@ type fakeQuery struct {
 		Query  string   `json:"query"`
 		Owner  string   `json:"owner"`
 		Name   string   `json:"name"`
+		ID     string   `json:"id"`
+		Cursor string   `json:"cursor"`
 		IDs    []string `json:"ids"`
 		Number int      `json:"number"`
 	} `json:"variables"`
@@ -48,12 +57,16 @@ type fakeQuery struct {
 // fakeGitHub is a GraphQL API answering teampulse's queries from pull
 // requests a test can change. It is safe for concurrent use.
 type fakeGitHub struct {
-	server       *httptest.Server
-	outage       http.HandlerFunc
-	pullRequests []*fakePullRequest
-	refetched    []int
-	checksRead   []string
-	mu           sync.Mutex
+	server *httptest.Server
+	outage http.HandlerFunc
+	// timelineOutage answers the queries for the rest of the timeline of the
+	// pull request with that ID, unless it returns nil.
+	timelineOutage func(id string) http.HandlerFunc
+	pullRequests   []*fakePullRequest
+	queries        []string
+	refetched      []int
+	checksRead     []string
+	mu             sync.Mutex
 }
 
 func newFakeGitHub(t *testing.T, pullRequests ...*fakePullRequest) *fakeGitHub {
@@ -80,7 +93,7 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if outage := g.currentOutage(); outage != nil {
+	if outage := g.receive(query); outage != nil {
 		outage(w, r)
 
 		return
@@ -139,8 +152,28 @@ func (g *fakeGitHub) breakWith(outage http.HandlerFunc) {
 	g.outage = outage
 }
 
+// breakTimelinesWith makes outage choose what answers the queries for the
+// rest of a timeline from now on. Nil ends the outage.
+func (g *fakeGitHub) breakTimelinesWith(outage func(id string) http.HandlerFunc) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.timelineOutage = outage
+}
+
+// takeQueries lists the names of the queries received since the last call.
+func (g *fakeGitHub) takeQueries() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	taken := g.queries
+	g.queries = nil
+
+	return taken
+}
+
 // listRefetched lists the numbers of the pull requests read one by one,
-// which only a webhook delivery asks for.
+// after a webhook delivery or because their timeline is not stored whole.
 func (g *fakeGitHub) listRefetched() []int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -157,9 +190,17 @@ func (g *fakeGitHub) listChecksRead() []string {
 	return slices.Clone(g.checksRead)
 }
 
-func (g *fakeGitHub) currentOutage() http.HandlerFunc {
+// receive records query and returns what answers it during an outage.
+func (g *fakeGitHub) receive(query fakeQuery) http.HandlerFunc {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+
+	name := queryName.FindStringSubmatch(query.Query)[1]
+	g.queries = append(g.queries, name)
+
+	if name == "ListTimelineItems" && g.timelineOutage != nil {
+		return g.timelineOutage(query.Variables.ID)
+	}
 
 	return g.outage
 }
@@ -186,6 +227,8 @@ func (g *fakeGitHub) answer(query fakeQuery) (jsonObject, error) {
 		g.checksRead = append(g.checksRead, query.Variables.IDs...)
 
 		return jsonObject{"nodes": g.findByID(query.Variables.IDs)}, nil
+	case strings.Contains(query.Query, "query ListTimelineItems("):
+		return g.timelineAfter(query.Variables.ID, query.Variables.Cursor)
 	default:
 		return nil, fmt.Errorf("couldn't answer unexpected query %q", query.Query)
 	}
@@ -235,6 +278,38 @@ func (g *fakeGitHub) findByID(ids []string) []jsonObject {
 	return found
 }
 
+func (g *fakeGitHub) timelineAfter(id, cursor string) (jsonObject, error) {
+	start, err := strconv.Atoi(cursor)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't parse cursor %q: %w", cursor, err)
+	}
+
+	for _, pr := range g.pullRequests {
+		if pr.id() == id {
+			return jsonObject{"node": jsonObject{"timelineItems": pr.timelinePage(start)}}, nil
+		}
+	}
+
+	return jsonObject{"node": nil}, nil
+}
+
+// timelinePage returns at most timelinePageSize items from start on.
+func (p *fakePullRequest) timelinePage(start int) jsonObject {
+	end := min(start+timelinePageSize, len(p.timeline))
+	nodes := make([]jsonObject, 0, end-start)
+
+	for i, item := range p.timeline[start:end] {
+		node := maps.Clone(item)
+		node["id"] = fmt.Sprintf("%s_item_%d", p.id(), start+i)
+		nodes = append(nodes, node)
+	}
+
+	return jsonObject{
+		"pageInfo": jsonObject{"hasNextPage": end < len(p.timeline), "endCursor": strconv.Itoa(end)},
+		"nodes":    nodes,
+	}
+}
+
 func (p *fakePullRequest) id() string {
 	return fmt.Sprintf("PR_%d", p.number)
 }
@@ -266,7 +341,7 @@ func (p *fakePullRequest) toGraphQL() jsonObject {
 		"commits": jsonObject{"nodes": []jsonObject{
 			{"commit": jsonObject{"statusCheckRollup": jsonObject{"state": p.checks}}},
 		}},
-		"timelineItems": jsonObject{"nodes": p.timeline},
+		"timelineItems": p.timelinePage(0),
 	}
 	if !p.mergedAt.IsZero() {
 		pr["state"] = "MERGED"
