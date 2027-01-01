@@ -111,6 +111,35 @@ func (q *Queries) ListEventsOfPullRequestsUpdatedSince(ctx context.Context, sinc
 	return items, nil
 }
 
+const listOpenPullRequestIDs = `-- name: ListOpenPullRequestIDs :many
+SELECT id FROM pull_requests
+WHERE state = 'open'
+ORDER BY id
+`
+
+func (q *Queries) ListOpenPullRequestIDs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenPullRequestIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenPullRequestsMissingReviewedCode = `-- name: ListOpenPullRequestsMissingReviewedCode :many
 SELECT DISTINCT p.repo, p.number FROM pull_requests p
 JOIN pull_request_events e ON e.pull_request_id = p.id
@@ -221,6 +250,21 @@ func (q *Queries) ListReviewersOfOpenPullRequests(ctx context.Context) ([]PullRe
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateOpenPullRequestChecks = `-- name: UpdateOpenPullRequestChecks :exec
+UPDATE pull_requests SET checks = ?1
+WHERE id = ?2 AND state = 'open'
+`
+
+type UpdateOpenPullRequestChecksParams struct {
+	Checks string
+	ID     string
+}
+
+func (q *Queries) UpdateOpenPullRequestChecks(ctx context.Context, arg UpdateOpenPullRequestChecksParams) error {
+	_, err := q.db.ExecContext(ctx, updateOpenPullRequestChecks, arg.Checks, arg.ID)
+	return err
 }
 
 const upsertPullRequest = `-- name: UpsertPullRequest :exec

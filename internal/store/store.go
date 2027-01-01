@@ -167,6 +167,30 @@ func (s *Store) ListOpenPullRequestsMissingReviewedCode(ctx context.Context) ([]
 	return refs, nil
 }
 
+// ListOpenPullRequestIDs lists the IDs of the open pull requests, sorted.
+func (s *Store) ListOpenPullRequestIDs(ctx context.Context) ([]string, error) {
+	return s.queries.ListOpenPullRequestIDs(ctx)
+}
+
+// UpdateOpenPullRequestChecks stores checks, the CI state by pull request
+// ID, in one transaction. It leaves merged and closed pull requests as is.
+func (s *Store) UpdateOpenPullRequestChecks(ctx context.Context, checks map[string]model.CheckState) error {
+	tx, err := s.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	queries := s.queries.WithTx(tx)
+	for id, state := range checks {
+		err := queries.UpdateOpenPullRequestChecks(ctx, db.UpdateOpenPullRequestChecksParams{Checks: state.String(), ID: id})
+		if err != nil {
+			return errors.Join(err, tx.Rollback())
+		}
+	}
+
+	return tx.Commit()
+}
+
 // GetSyncedUntil returns how far scope has been synced, the zero time when
 // it never was.
 func (s *Store) GetSyncedUntil(ctx context.Context, scope string) (time.Time, error) {

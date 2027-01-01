@@ -74,6 +74,42 @@ query GetPullRequest($owner: String!, $name: String!, $number: Int!) {
   }
 }` + pullRequestFields
 
+// listPullRequestChecksQuery costs one point for up to 100 pull requests,
+// the most GitHub accepts in one query, against one point for each pull
+// request read in full.
+const listPullRequestChecksQuery = `
+query ListPullRequestChecks($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on PullRequest {
+      id
+      state
+      commits(last: 1) {
+        nodes { commit { statusCheckRollup { state } } }
+      }
+    }
+  }
+}`
+
+type checksReply struct {
+	Nodes []*checksNode `json:"nodes"`
+}
+
+type checksNode struct {
+	ID      string     `json:"id"`
+	State   string     `json:"state"`
+	Commits headCommit `json:"commits"`
+}
+
+type headCommit struct {
+	Nodes []struct {
+		Commit struct {
+			StatusCheckRollup *struct {
+				State string `json:"state"`
+			} `json:"statusCheckRollup"`
+		} `json:"commit"`
+	} `json:"nodes"`
+}
+
 type searchReply struct {
 	Search struct {
 		Nodes    []pullRequestNode `json:"nodes"`
@@ -126,15 +162,7 @@ type pullRequestNode struct {
 			RequestedReviewer *reviewer `json:"requestedReviewer"`
 		} `json:"nodes"`
 	} `json:"reviewRequests"`
-	Commits struct {
-		Nodes []struct {
-			Commit struct {
-				StatusCheckRollup *struct {
-					State string `json:"state"`
-				} `json:"statusCheckRollup"`
-			} `json:"commit"`
-		} `json:"nodes"`
-	} `json:"commits"`
+	Commits       headCommit `json:"commits"`
 	TimelineItems struct {
 		Nodes []timelineNode `json:"nodes"`
 	} `json:"timelineItems"`
@@ -201,7 +229,7 @@ func (n *pullRequestNode) toModel() *model.PullRequest {
 		ChangedFiles: n.ChangedFiles,
 		IsDraft:      n.IsDraft,
 		State:        stateOf(n.State),
-		Checks:       n.checks(),
+		Checks:       n.Commits.checks(),
 	}
 	if n.MergedAt != nil {
 		pr.MergedAt = *n.MergedAt
@@ -240,12 +268,12 @@ func stateOf(state string) model.PullRequestState {
 	}
 }
 
-func (n *pullRequestNode) checks() model.CheckState {
-	if len(n.Commits.Nodes) == 0 || n.Commits.Nodes[0].Commit.StatusCheckRollup == nil {
+func (c *headCommit) checks() model.CheckState {
+	if len(c.Nodes) == 0 || c.Nodes[0].Commit.StatusCheckRollup == nil {
 		return model.CheckStateUnspecified
 	}
 
-	switch n.Commits.Nodes[0].Commit.StatusCheckRollup.State {
+	switch c.Nodes[0].Commit.StatusCheckRollup.State {
 	case "SUCCESS":
 		return model.CheckStateSuccess
 	case "FAILURE", "ERROR":
