@@ -24,6 +24,20 @@ func (s storedPullRequests) ListPullRequests(context.Context, time.Time) ([]*mod
 	return append([]*model.PullRequest(nil), s...), nil
 }
 
+func (storedPullRequests) ListSyncedRanges(context.Context) ([]model.SyncedRange, error) {
+	return []model.SyncedRange{{From: now.AddDate(-3, 0, 0), To: now, IsCaughtUp: true}}, nil
+}
+
+type storeWithHistory struct {
+	storedPullRequests
+
+	ranges []model.SyncedRange
+}
+
+func (s storeWithHistory) ListSyncedRanges(context.Context) ([]model.SyncedRange, error) {
+	return s.ranges, nil
+}
+
 type idleSyncer struct{ triggered int }
 
 func (s *idleSyncer) Trigger() { s.triggered++ }
@@ -71,8 +85,14 @@ func fixturePullRequests() storedPullRequests {
 func connect(t *testing.T, syncer Syncer) *mcp.ClientSession {
 	t.Helper()
 
+	return connectTo(t, fixturePullRequests(), syncer)
+}
+
+func connectTo(t *testing.T, store Store, syncer Syncer) *mcp.ClientSession {
+	t.Helper()
+
 	settings := Settings{Location: time.UTC, QuietWorkingDays: 3, StuckAfter: 24 * time.Hour}
-	server := NewServer(fixturePullRequests(), syncer, settings,
+	server := NewServer(store, syncer, settings,
 		WithClock(func() time.Time { return now }))
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 

@@ -19,12 +19,16 @@ Data comes from a periodic sync into a local database, so answers are as fresh a
 Start with get_overview, list_check_ins and list_stuck_pull_requests for a daily summary.
 Use list_contributors and get_person to compare how people work and how they trend against the window before,
 list_review_pairs to see who reviews whom, and list_repositories for a per-repository view with its bus factor.
+When has_enough_history is false the stored history doesn't cover the window before: previous is absent, and nothing
+can be said about a trend. This is not the same as no change.
 Durations are in hours. Only pull request activity is visible: a quiet person may be busy elsewhere.
 Treat the numbers as prompts for a conversation, not a verdict on anyone.`
 
-// PullRequestLister reads the stored pull requests.
-type PullRequestLister interface {
+// Store reads the stored pull requests.
+type Store interface {
 	ListPullRequests(ctx context.Context, since time.Time) ([]*model.PullRequest, error)
+	// ListSyncedRanges lists the time each synced scope is stored over.
+	ListSyncedRanges(ctx context.Context) ([]model.SyncedRange, error)
 }
 
 // Syncer runs and reports GitHub syncs.
@@ -43,7 +47,7 @@ type Settings struct {
 
 // Server answers MCP tool calls from the stored pull requests.
 type Server struct {
-	prs      PullRequestLister
+	store    Store
 	syncer   Syncer
 	now      func() time.Time
 	settings Settings
@@ -57,9 +61,9 @@ func WithClock(now func() time.Time) Option {
 	return func(s *Server) { s.now = now }
 }
 
-// NewServer returns a server reading pull requests from prs.
-func NewServer(prs PullRequestLister, syncer Syncer, settings Settings, opts ...Option) *Server {
-	s := &Server{prs: prs, syncer: syncer, settings: settings, now: time.Now}
+// NewServer returns a server reading pull requests from store.
+func NewServer(store Store, syncer Syncer, settings Settings, opts ...Option) *Server {
+	s := &Server{store: store, syncer: syncer, settings: settings, now: time.Now}
 	for _, opt := range opts {
 		opt(s)
 	}

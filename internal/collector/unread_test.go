@@ -33,7 +33,8 @@ func TestCollector_olderReadKeepsWhatAWebhookStoredMeanwhile(t *testing.T) {
 				t.Helper()
 
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil)
-				store.EXPECT().UpsertSyncedUntil(gomock.Any(), "org:acme", now).Return(nil)
+				store.EXPECT().UpsertSyncedRange(gomock.Any(), "org:acme",
+					model.SyncedRange{From: now.Add(-time.Hour - overlap), To: now, IsCaughtUp: true}).Return(nil)
 				source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", gomock.Any(), now).
 					DoAndReturn(func(ctx context.Context, _ string, _, _ time.Time) ([]*model.PullRequest, error) {
 						return []*model.PullRequest{older, other}, collector.Refresh(ctx, "acme/api", 1)
@@ -110,6 +111,7 @@ func TestCollector_Sync_unread(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	source, store := NewMockSource(ctrl), NewMockStore(ctrl)
+	store.EXPECT().UpdateListedScopes(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	store.EXPECT().ListUnreadPullRequests(gomock.Any()).Return([]model.PullRequestRef{gone, renamed}, nil)
 	store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).
 		Return([]model.PullRequestRef{gone, reviewed}, nil)

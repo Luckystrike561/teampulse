@@ -21,6 +21,9 @@ func TestCollector_Sync(t *testing.T) {
 	pr := &model.PullRequest{ID: "PR_1"}
 	acme := FixedScope("org:acme")
 	multi := "repo:acme/api repo:acme/web"
+	firstWeek := model.SyncedRange{From: now.Add(-10 * 24 * time.Hour), To: now.Add(-3 * 24 * time.Hour)}
+	lastDays := model.SyncedRange{From: now.Add(-3 * 24 * time.Hour), To: now, IsCaughtUp: true}
+	lastHour := model.SyncedRange{From: now.Add(-time.Hour - overlap), To: now, IsCaughtUp: true}
 
 	cases := []struct {
 		name    string
@@ -41,10 +44,10 @@ func TestCollector_Sync(t *testing.T) {
 					source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", now.Add(-10*24*time.Hour), now.Add(-3*24*time.Hour)).
 						Return([]*model.PullRequest{pr}, nil),
 					store.EXPECT().UpsertPullRequests(gomock.Any(), []*model.PullRequest{pr}).Return(nil),
-					store.EXPECT().UpsertSyncedUntil(gomock.Any(), "org:acme", now.Add(-3*24*time.Hour)).Return(nil),
+					store.EXPECT().UpsertSyncedRange(gomock.Any(), "org:acme", firstWeek).Return(nil),
 					source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", now.Add(-3*24*time.Hour), now).Return(nil, nil),
 					store.EXPECT().UpsertPullRequests(gomock.Any(), gomock.Len(0)).Return(nil),
-					store.EXPECT().UpsertSyncedUntil(gomock.Any(), "org:acme", now).Return(nil),
+					store.EXPECT().UpsertSyncedRange(gomock.Any(), "org:acme", lastDays).Return(nil),
 				)
 			},
 			want: 1,
@@ -59,7 +62,7 @@ func TestCollector_Sync(t *testing.T) {
 				store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil)
 				source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", now.Add(-time.Hour-overlap), now).Return(nil, nil)
 				store.EXPECT().UpsertPullRequests(gomock.Any(), gomock.Len(0)).Return(nil)
-				store.EXPECT().UpsertSyncedUntil(gomock.Any(), "org:acme", now).Return(nil)
+				store.EXPECT().UpsertSyncedRange(gomock.Any(), "org:acme", lastHour).Return(nil)
 			},
 		},
 		{
@@ -86,17 +89,17 @@ func TestCollector_Sync(t *testing.T) {
 					source.EXPECT().ListPullRequests(gomock.Any(), "user:me", now.Add(-time.Hour-overlap), now).
 						Return([]*model.PullRequest{pr}, nil),
 					store.EXPECT().UpsertPullRequests(gomock.Any(), []*model.PullRequest{pr}).Return(nil),
-					store.EXPECT().UpsertSyncedUntil(gomock.Any(), "user:me", now).Return(nil),
+					store.EXPECT().UpsertSyncedRange(gomock.Any(), "user:me", lastHour).Return(nil),
 					source.EXPECT().
 						ListPullRequests(gomock.Any(), multi, now.Add(-10*24*time.Hour), now.Add(-3*24*time.Hour)).
 						Return([]*model.PullRequest{pr, pr}, nil),
 					store.EXPECT().UpsertPullRequests(gomock.Any(), []*model.PullRequest{pr, pr}).Return(nil),
 					store.EXPECT().
-						UpsertSyncedUntil(gomock.Any(), multi, now.Add(-3*24*time.Hour)).Return(nil),
+						UpsertSyncedRange(gomock.Any(), multi, firstWeek).Return(nil),
 					source.EXPECT().
 						ListPullRequests(gomock.Any(), multi, now.Add(-3*24*time.Hour), now).Return(nil, nil),
 					store.EXPECT().UpsertPullRequests(gomock.Any(), gomock.Len(0)).Return(nil),
-					store.EXPECT().UpsertSyncedUntil(gomock.Any(), multi, now).Return(nil),
+					store.EXPECT().UpsertSyncedRange(gomock.Any(), multi, lastDays).Return(nil),
 				)
 			},
 			want: 3,
@@ -116,6 +119,7 @@ func TestCollector_Sync(t *testing.T) {
 
 			ctrl := gomock.NewController(t)
 			source, store := NewMockSource(ctrl), NewMockStore(ctrl)
+			store.EXPECT().UpdateListedScopes(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 			c.setup(source, store)
 			collector := NewCollector(source, store, c.scopes,
 				WithHistory(10*24*time.Hour), WithClock(func() time.Time { return now }))
@@ -182,6 +186,7 @@ func TestCollector_Sync_missingReviewedCode(t *testing.T) {
 
 			ctrl := gomock.NewController(t)
 			source, store := NewMockSource(ctrl), NewMockStore(ctrl)
+			store.EXPECT().UpdateListedScopes(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 			c.setup(source, store)
 			collector := NewCollector(source, store, func(context.Context) ([]string, error) { return nil, nil })
 
@@ -228,6 +233,7 @@ func TestCollector_runOnce(t *testing.T) {
 
 			ctrl := gomock.NewController(t)
 			source, store := NewMockSource(ctrl), NewMockStore(ctrl)
+			store.EXPECT().UpdateListedScopes(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 			store.EXPECT().GetSyncedUntil(gomock.Any(), "org:acme").Return(now.Add(-time.Hour), nil)
 			source.EXPECT().ListPullRequests(gomock.Any(), "org:acme", gomock.Any(), gomock.Any()).Return(nil, c.listErr)
 			collector := NewCollector(source, store, FixedScope("org:acme"), WithClock(func() time.Time { return now }))

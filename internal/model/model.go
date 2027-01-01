@@ -193,6 +193,16 @@ type Event struct {
 	ReviewedCode ReviewedCode
 }
 
+// SyncedRange is a stretch of time over which every pull request updated in
+// a scope has been read.
+type SyncedRange struct {
+	From time.Time
+	To   time.Time
+	// IsCaughtUp says To was the present when the sync read it, not the end
+	// of one of the steps leading there.
+	IsCaughtUp bool
+}
+
 // PullRequestRef names a pull request on GitHub.
 type PullRequestRef struct {
 	Repo   string

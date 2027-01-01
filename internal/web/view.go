@@ -29,6 +29,7 @@ const (
 	// offHoursWarnPercent is the share of weekend or late activity worth a
 	// private conversation.
 	offHoursWarnPercent = 30
+	notEnoughHistory    = "not enough history to compare"
 )
 
 type syncView struct {
@@ -105,8 +106,9 @@ type todayView struct {
 	CheckIns []insight.CheckIn
 	Stuck    []insight.StuckPullRequest
 	Overview insight.Overview
-	// Previous is the overview of the window before, for trends.
-	Previous         insight.Overview
+	// Previous is the overview of the window before, for trends. Nil without
+	// enough history.
+	Previous         *insight.Overview
 	Throughput       []insight.Bucket
 	CycleTrend       []insight.Bucket
 	Blockers         []insight.BlockerCount
@@ -125,7 +127,8 @@ type contributorsView struct {
 	Filter   filter
 	TimeZone string
 	Stats    []insight.PersonStats
-	// Previous holds each person's stats over the window before this one.
+	// Previous holds each person's stats over the window before this one. Nil
+	// without enough history.
 	Previous    map[string]insight.PersonStats
 	ReviewPairs []insight.ReviewPair
 	Medians     insight.Medians
@@ -143,16 +146,18 @@ type reposView struct {
 }
 
 type personView struct {
-	Now             time.Time
-	Filter          filter
-	TimeZone        string
-	Authored        []insight.AuthoredPullRequest
-	AwaitingThem    []insight.StuckPullRequest
-	ReviewedBy      []insight.ReviewCount
-	ReviewsFor      []insight.ReviewCount
-	Activity        []insight.Bucket
-	Stats           insight.PersonStats
-	Previous        insight.PersonStats
+	Now          time.Time
+	Filter       filter
+	TimeZone     string
+	Authored     []insight.AuthoredPullRequest
+	AwaitingThem []insight.StuckPullRequest
+	ReviewedBy   []insight.ReviewCount
+	ReviewsFor   []insight.ReviewCount
+	Activity     []insight.Bucket
+	Stats        insight.PersonStats
+	// Previous is their stats over the window before. Nil without enough
+	// history.
+	Previous        *insight.PersonStats
 	Medians         insight.Medians
 	Heatmap         insight.Heatmap
 	QuietWorkDays   int
@@ -197,15 +202,30 @@ func windowSentence(days int) string {
 	return "last " + strconv.Itoa(days) + " days"
 }
 
-// windowTrendHint names the window and how current changed since the
-// window before it.
-func windowTrendHint(days, current, previous int) string {
-	delta := deltaNote(current, previous)
-	if delta.Text == "" {
-		return windowSentence(days)
+// windowTrendHint names the window and how count changed since the window
+// before it.
+func windowTrendHint(v todayView, count func(insight.Overview) int) string {
+	window := windowSentence(v.Filter.WindowDays)
+	if v.Previous == nil {
+		return window + ", " + notEnoughHistory
 	}
 
-	return windowSentence(days) + ", " + delta.Text
+	delta := deltaNote(count(v.Overview), count(*v.Previous))
+	if delta.Text == "" {
+		return window
+	}
+
+	return window + ", " + delta.Text
+}
+
+func contributorsSentence(v contributorsView) string {
+	sentence := "Everyone who opened, reviewed, commented or pushed " +
+		scopeSentence(v.Filter, "across all repositories") + ", " + windowSentence(v.Filter.WindowDays) + "."
+	if v.Previous == nil {
+		sentence += " Not enough history to compare with the window before."
+	}
+
+	return sentence
 }
 
 func noActivitySentence(f filter) string {
@@ -738,10 +758,12 @@ func deltaNote(current, previous int) note {
 }
 
 // columnDelta is the change of a count column since the previous window,
-// empty for columns that do not count things.
-func columnDelta(current, previous insight.PersonStats, column insight.Column) note {
-	count, ok := countOf(current, column)
-	if !ok {
+// empty for columns that do not count things and without enough history.
+func columnDelta(v contributorsView, person insight.PersonStats, column insight.Column) note {
+	previous, hasPrevious := v.Previous[person.Login]
+
+	count, isCount := countOf(person, column)
+	if !hasPrevious || !isCount {
 		return note{}
 	}
 
@@ -750,8 +772,12 @@ func columnDelta(current, previous insight.PersonStats, column insight.Column) n
 	return deltaNote(count, before)
 }
 
-func trendHint(current, previous int) string {
-	delta := deltaNote(current, previous)
+func trendHint(v personView, count func(insight.PersonStats) int) string {
+	if v.Previous == nil {
+		return notEnoughHistory
+	}
+
+	delta := deltaNote(count(v.Stats), count(*v.Previous))
 	if delta.Text == "" {
 		return "same as the window before"
 	}

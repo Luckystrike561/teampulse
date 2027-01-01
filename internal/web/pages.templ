@@ -296,10 +296,10 @@ templ todayPage(meta pageMeta, view todayView) {
 			@stat("Open pull requests", strconv.Itoa(view.Overview.Open), "", toneNeutral)
 			@stat("Waiting for review", strconv.Itoa(view.Overview.AwaitingReview), "reviewers requested", toneIf(view.Overview.AwaitingReview > 0, toneWarn))
 			@stat("Stuck", strconv.Itoa(view.StuckCount), "same blocker for "+formatDuration(view.StuckAfter)+"+", toneIf(view.StuckCount > 0, toneBad))
-			@stat("Merged", strconv.Itoa(view.Overview.Merged), windowTrendHint(view.Filter.WindowDays, view.Overview.Merged, view.Previous.Merged), toneGood)
+			@stat("Merged", strconv.Itoa(view.Overview.Merged), windowTrendHint(view, func(o insight.Overview) int { return o.Merged }), toneGood)
 			@stat("Cycle time", formatMedian(view.Overview.MedianCycle), "median, opening to merge", toneNeutral)
 			@stat("First review", formatMedian(view.Overview.MedianFirstReviewWait), "median wait for a reviewer", toneNeutral)
-			@stat("Reviews", strconv.Itoa(view.Overview.Reviews), windowTrendHint(view.Filter.WindowDays, view.Overview.Reviews, view.Previous.Reviews), toneNeutral)
+			@stat("Reviews", strconv.Itoa(view.Overview.Reviews), windowTrendHint(view, func(o insight.Overview) int { return o.Reviews }), toneNeutral)
 			@stat("Active contributors", strconv.Itoa(view.Overview.Contributors), windowSentence(view.Filter.WindowDays), toneNeutral)
 		</div>
 		<div class="columns">
@@ -397,7 +397,7 @@ templ todayPage(meta pageMeta, view todayView) {
 
 templ contributorsPage(meta pageMeta, view contributorsView) {
 	@layout(meta) {
-		@pageHead("Contributors", "Everyone who opened, reviewed, commented or pushed "+scopeSentence(view.Filter, "across all repositories")+", "+windowSentence(view.Filter.WindowDays)+".") {
+		@pageHead("Contributors", contributorsSentence(view)) {
 			@windowPicker(windowLinks(view.Filter, func(f filter) string { return contributorsURL(f, view.Sort) }))
 		}
 		<section class="card flush">
@@ -454,7 +454,7 @@ templ contributorsPage(meta pageMeta, view contributorsView) {
 											} else {
 												{ cellOf(person, column, view.Now) }
 											}
-											if delta := columnDelta(person, view.Previous[person.Login], column); delta.Text != "" {
+											if delta := columnDelta(view, person, column); delta.Text != "" {
 												<span class={ "delta", string(delta.Tone) } title="change vs the window before">{ delta.Text }</span>
 											}
 										</td>
@@ -601,12 +601,12 @@ templ personPage(meta pageMeta, view personView) {
 			</div>
 		</section>
 		<div class="stats">
-			@stat("Opened", strconv.Itoa(view.Stats.Opened), trendHint(view.Stats.Opened, view.Previous.Opened), toneNeutral)
-			@stat("Merged", strconv.Itoa(view.Stats.Merged), trendHint(view.Stats.Merged, view.Previous.Merged), toneGood)
-			@stat("Reviews", strconv.Itoa(view.Stats.Reviews), trendHint(view.Stats.Reviews, view.Previous.Reviews), toneNeutral)
-			@stat("Review comments", strconv.Itoa(view.Stats.ReviewComments), trendHint(view.Stats.ReviewComments, view.Previous.ReviewComments), toneNeutral)
-			@stat("Commits", strconv.Itoa(view.Stats.Commits), trendHint(view.Stats.Commits, view.Previous.Commits), toneNeutral)
-			@stat("Active days", strconv.Itoa(view.Stats.ActiveDays), trendHint(view.Stats.ActiveDays, view.Previous.ActiveDays), toneNeutral)
+			@stat("Opened", strconv.Itoa(view.Stats.Opened), trendHint(view, func(s insight.PersonStats) int { return s.Opened }), toneNeutral)
+			@stat("Merged", strconv.Itoa(view.Stats.Merged), trendHint(view, func(s insight.PersonStats) int { return s.Merged }), toneGood)
+			@stat("Reviews", strconv.Itoa(view.Stats.Reviews), trendHint(view, func(s insight.PersonStats) int { return s.Reviews }), toneNeutral)
+			@stat("Review comments", strconv.Itoa(view.Stats.ReviewComments), trendHint(view, func(s insight.PersonStats) int { return s.ReviewComments }), toneNeutral)
+			@stat("Commits", strconv.Itoa(view.Stats.Commits), trendHint(view, func(s insight.PersonStats) int { return s.Commits }), toneNeutral)
+			@stat("Active days", strconv.Itoa(view.Stats.ActiveDays), trendHint(view, func(s insight.PersonStats) int { return s.ActiveDays }), toneNeutral)
 		</div>
 		<div class="columns even">
 			<section class="card">

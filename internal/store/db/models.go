@@ -39,6 +39,14 @@ type PullRequestReviewer struct {
 	Login         string
 }
 
+type ScopeHistory struct {
+	Scope      string
+	Since      int64
+	Until      int64
+	IsCaughtUp int64
+	IsListed   int64
+}
+
 type SyncState struct {
 	Scope       string
 	SyncedUntil int64

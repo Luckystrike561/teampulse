@@ -44,7 +44,11 @@ type Store interface {
 	// of storing them, and stops listing the others.
 	UpsertPullRequests(ctx context.Context, prs []*model.PullRequest) error
 	GetSyncedUntil(ctx context.Context, scope string) (time.Time, error)
-	UpsertSyncedUntil(ctx context.Context, scope string, until time.Time) error
+	// UpsertSyncedRange records how far scope is synced, and since when
+	// without a gap.
+	UpsertSyncedRange(ctx context.Context, scope string, read model.SyncedRange) error
+	// UpdateListedScopes records which scopes the stored history must cover.
+	UpdateListedScopes(ctx context.Context, scopes []string) error
 }
 
 const (
@@ -167,6 +171,10 @@ func (c *Collector) Sync(ctx context.Context) (int, error) {
 	scopes, err := c.scopes(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("couldn't list scopes: %w", err)
+	}
+
+	if err := c.store.UpdateListedScopes(ctx, scopes); err != nil {
+		return 0, fmt.Errorf("couldn't record scopes: %w", err)
 	}
 
 	synced := 0
@@ -330,7 +338,8 @@ func (c *Collector) syncScope(ctx context.Context, scope string) (int, error) {
 			return synced, fmt.Errorf("couldn't store pull requests: %w", err)
 		}
 
-		if err := c.store.UpsertSyncedUntil(ctx, scope, to); err != nil {
+		syncedRange := model.SyncedRange{From: from, To: to, IsCaughtUp: to.Equal(now)}
+		if err := c.store.UpsertSyncedRange(ctx, scope, syncedRange); err != nil {
 			return synced, fmt.Errorf("couldn't record sync state: %w", err)
 		}
 

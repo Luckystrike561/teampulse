@@ -93,17 +93,18 @@ type stuckOutput struct {
 }
 
 type contributorsOutput struct {
-	Window       windowOutput                   `json:"window"`
-	Sort         string                         `json:"sort"`
-	Contributors []personStatsOutput            `json:"contributors"`
-	Previous     map[string]previousStatsOutput `json:"previous" jsonschema:"by login, the window before"`
-	Medians      mediansOutput                  `json:"medians" jsonschema:"median of each habit across contributors"`
+	Window           windowOutput                   `json:"window"`
+	Sort             string                         `json:"sort"`
+	Contributors     []personStatsOutput            `json:"contributors"`
+	Previous         map[string]previousStatsOutput `json:"previous,omitzero" jsonschema:"by login, the window before"`
+	Medians          mediansOutput                  `json:"medians" jsonschema:"median of each habit across contributors"`
+	HasEnoughHistory bool                           `json:"has_enough_history" jsonschema:"when false, previous is absent"`
 }
 
 type personOutput struct {
 	Window              windowOutput                `json:"window"`
 	Stats               personStatsOutput           `json:"stats"`
-	Previous            previousStatsOutput         `json:"previous" jsonschema:"the window before, for trends"`
+	Previous            *previousStatsOutput        `json:"previous,omitempty" jsonschema:"the window before, for trends"`
 	TeamMedians         mediansOutput               `json:"team_medians"`
 	TimeZone            string                      `json:"time_zone"`
 	Authored            []authoredPullRequestOutput `json:"authored" jsonschema:"open, or updated in the window"`
@@ -112,6 +113,7 @@ type personOutput struct {
 	ReviewsFor          []reviewCountOutput         `json:"reviews_for" jsonschema:"whose PRs they reviewed"`
 	QuietWorkingDays    int                         `json:"quiet_working_days" jsonschema:"since last activity"`
 	OffHoursPercent     int                         `json:"off_hours_percent" jsonschema:"weekend or outside 8 to 20"`
+	HasEnoughHistory    bool                        `json:"has_enough_history" jsonschema:"when false, previous is absent"`
 }
 
 type reviewPairsOutput struct {
@@ -157,14 +159,16 @@ func (s *Server) addTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "list_contributors",
 		Description: "Ranks every contributor on one metric over the window, with the median of each habit " +
-			"across contributors. Sort keys: " + columnKeys() + ".",
+			"across contributors and each person's counts over the window before when enough history is stored. " +
+			"Sort keys: " + columnKeys() + ".",
 		Annotations: readOnly,
 	}, s.listContributors)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "get_person",
-		Description: "Shows one person's stats against the team medians and the window before, the phases of " +
-			"the pull requests they authored, the pull requests waiting on their review, who reviews them, " +
-			"whom they review and how much of their activity falls on weekends or outside working hours.",
+		Description: "Shows one person's stats against the team medians and, when enough history is stored, the " +
+			"window before, the phases of the pull requests they authored, the pull requests waiting on their " +
+			"review, who reviews them, whom they review and how much of their activity falls on " +
+			"weekends or outside working hours.",
 		Annotations: readOnly,
 	}, s.getPerson)
 	mcp.AddTool(server, &mcp.Tool{
@@ -198,7 +202,7 @@ func (s *Server) addSyncTools(server *mcp.Server) {
 
 // snapshot is the stored pull requests over a window, narrowed to a
 // repository when one was asked for. Previous reaches back one more
-// window, for trends.
+// window, for trends, which only HasEnoughHistory makes meaningful.
 type snapshot struct {
 	PullRequests []*model.PullRequest
 	Previous     []*model.PullRequest
@@ -206,6 +210,8 @@ type snapshot struct {
 	Window       windowOutput
 	Since        time.Time
 	Now          time.Time
+
+	HasEnoughHistory bool
 }
 
 func (s *Server) loadSnapshot(ctx context.Context, repo string, windowDays int) (snapshot, error) {
@@ -220,7 +226,14 @@ func (s *Server) loadSnapshot(ctx context.Context, repo string, windowDays int) 
 	now := s.now()
 	since := now.AddDate(0, 0, -windowDays)
 
-	all, err := s.prs.ListPullRequests(ctx, insight.PreviousSince(since, now))
+	ranges, err := s.store.ListSyncedRanges(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "couldn't list synced ranges", "error", err)
+
+		return snapshot{}, errLoadPullRequests
+	}
+
+	all, err := s.store.ListPullRequests(ctx, insight.PreviousSince(since, now))
 	if err != nil {
 		slog.ErrorContext(ctx, "couldn't list pull requests", "error", err)
 
@@ -249,7 +262,33 @@ func (s *Server) loadSnapshot(ctx context.Context, repo string, windowDays int) 
 		Window:       windowOutput{Since: since, Until: now, Repo: repo, Days: windowDays},
 		Since:        since,
 		Now:          now,
+
+		HasEnoughHistory: insight.CoversPreviousWindow(ranges, since, now),
 	}, nil
+}
+
+// previousByLogin is nil without enough history.
+func (s snapshot) previousByLogin(current []insight.PersonStats) map[string]previousStatsOutput {
+	if !s.HasEnoughHistory {
+		return nil
+	}
+
+	outputs := make(map[string]previousStatsOutput, len(current))
+	for login, person := range insight.PreviousStatsByLogin(s.Previous, current, s.Since, s.Now) {
+		outputs[login] = previousStatsToOutput(person)
+	}
+
+	return outputs
+}
+
+// previousOf is nil without enough history.
+func (s snapshot) previousOf(person insight.PersonStats) *previousStatsOutput {
+	previous, ok := s.previousByLogin([]insight.PersonStats{person})[person.Login]
+	if !ok {
+		return nil
+	}
+
+	return &previous
 }
 
 func (s *Server) personStats(snap snapshot) []insight.PersonStats {
@@ -369,17 +408,14 @@ func (s *Server) listContributors(
 		contributors = append(contributors, personStatsToOutput(person))
 	}
 
-	previous := map[string]previousStatsOutput{}
-	for login, person := range insight.PreviousStatsByLogin(snap.Previous, stats, snap.Since, snap.Now) {
-		previous[login] = previousStatsToOutput(person)
-	}
-
 	return nil, contributorsOutput{
 		Window:       snap.Window,
 		Sort:         column.Key(),
 		Contributors: contributors,
-		Previous:     previous,
+		Previous:     snap.previousByLogin(stats),
 		Medians:      mediansToOutput(insight.MediansOf(stats)),
+
+		HasEnoughHistory: snap.HasEnoughHistory,
 	}, nil
 }
 
@@ -406,7 +442,6 @@ func (s *Server) getPerson(
 	}
 
 	person := insight.ListPersonStats(snap.PullRequests, []string{login}, snap.Since, snap.Now)[0]
-	previous := insight.PreviousStatsByLogin(snap.Previous, []insight.PersonStats{person}, snap.Since, snap.Now)
 	pairs := insight.ListReviewPairs(snap.PullRequests, snap.Since, snap.Now)
 
 	lastSeen := person.LastActivity
@@ -417,7 +452,7 @@ func (s *Server) getPerson(
 	return nil, personOutput{
 		Window:      snap.Window,
 		Stats:       personStatsToOutput(person),
-		Previous:    previousStatsToOutput(previous[login]),
+		Previous:    snap.previousOf(person),
 		TeamMedians: mediansToOutput(insight.MediansOf(s.personStats(snap))),
 		TimeZone:    s.settings.Location.String(),
 		Authored: authoredToOutput(
@@ -429,6 +464,7 @@ func (s *Server) getPerson(
 		QuietWorkingDays: insight.WorkingDaysBetween(lastSeen, snap.Now),
 		OffHoursPercent: insight.OffHoursPercent(snap.PullRequests, login, snap.Since, snap.Now,
 			s.settings.Location),
+		HasEnoughHistory: snap.HasEnoughHistory,
 	}, nil
 }
 

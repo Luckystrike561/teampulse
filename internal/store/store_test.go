@@ -137,6 +137,34 @@ func TestStore_UnreadPullRequests(t *testing.T) {
 	assert.Equal(t, []model.PullRequestRef{refTo(2)}, unread)
 }
 
+func TestStore_SyncedRangeIsUnprovenOnceAVersionNotRecordingItSynced(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	store := openTestStore(t)
+	at := time.Date(2026, time.October, 5, 9, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	proven := model.SyncedRange{From: at, To: at.Add(day), IsCaughtUp: true}
+	next := model.SyncedRange{From: at.Add(100 * day), To: at.Add(101 * day), IsCaughtUp: true}
+
+	require.NoError(t, store.UpsertSyncedRange(ctx, "org:acme", proven))
+	before, err := store.ListSyncedRanges(ctx)
+	require.NoError(t, err)
+
+	_, err = store.conn.ExecContext(ctx, "UPDATE sync_states SET synced_until = ?", next.From.Unix())
+	require.NoError(t, err)
+	between, err := store.ListSyncedRanges(ctx)
+	require.NoError(t, err)
+
+	require.NoError(t, store.UpsertSyncedRange(ctx, "org:acme", next))
+	after, err := store.ListSyncedRanges(ctx)
+	require.NoError(t, err)
+
+	assert.Equal(t, []model.SyncedRange{proven}, before)
+	assert.Equal(t, []model.SyncedRange{{}}, between)
+	assert.Equal(t, []model.SyncedRange{next}, after)
+}
+
 func TestStore_SyncedUntil(t *testing.T) {
 	t.Parallel()
 
@@ -146,7 +174,7 @@ func TestStore_SyncedUntil(t *testing.T) {
 
 	never, err := store.GetSyncedUntil(ctx, "org:acme")
 	require.NoError(t, err)
-	require.NoError(t, store.UpsertSyncedUntil(ctx, "org:acme", until))
+	require.NoError(t, store.UpsertSyncedRange(ctx, "org:acme", model.SyncedRange{From: until.Add(-time.Hour), To: until}))
 	got, err := store.GetSyncedUntil(ctx, "org:acme")
 
 	require.NoError(t, err)

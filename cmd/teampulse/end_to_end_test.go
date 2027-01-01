@@ -264,9 +264,11 @@ func newDatabasePath(t *testing.T) string {
 
 // startTeampulse returns once the server answers, its first sync possibly
 // still running. The server runs in an empty directory and sees only the
-// settings below, so nothing from the developer's machine reaches it. It
-// stops with the test.
-func startTeampulse(t *testing.T, github *fakeGitHub, databasePath string) *teampulseServer {
+// settings below, then those of extraSettings, so nothing from the
+// developer's machine reaches it. It stops with the test.
+func startTeampulse(
+	t *testing.T, github *fakeGitHub, databasePath string, extraSettings ...string,
+) *teampulseServer {
 	t.Helper()
 
 	executable, err := os.Executable()
@@ -279,7 +281,8 @@ func startTeampulse(t *testing.T, github *fakeGitHub, databasePath string) *team
 	ctx, cancel := context.WithCancel(t.Context())
 	command := exec.CommandContext(ctx, "./teampulse")
 	command.Dir = directory
-	command.Env = []string{
+
+	command.Env = append([]string{
 		serveVariable + "=1",
 		"TEAMPULSE_GITHUB_TOKEN=" + fakeToken,
 		"TEAMPULSE_GITHUB_ENDPOINT=" + github.server.URL,
@@ -288,7 +291,7 @@ func startTeampulse(t *testing.T, github *fakeGitHub, databasePath string) *team
 		"TEAMPULSE_SERVER_WEBHOOK_SECRET=" + webhookSecret,
 		"TEAMPULSE_SERVER_MCP_TOKEN=" + mcpToken,
 		"TEAMPULSE_DATABASE_PATH=" + databasePath,
-	}
+	}, extraSettings...)
 	command.Stderr = t.Output()
 	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
 	command.WaitDelay = waitTimeout
@@ -420,14 +423,22 @@ func (mcpTokenTransport) RoundTrip(request *http.Request) (*http.Response, error
 func (s *teampulseServer) listStuckPullRequests(t *testing.T) []stuckPullRequest {
 	t.Helper()
 
+	return callTool[struct {
+		PullRequests []stuckPullRequest `json:"pull_requests"`
+	}](t, s, "list_stuck_pull_requests", nil).PullRequests
+}
+
+func callTool[T any](t *testing.T, server *teampulseServer, name string, arguments map[string]any) T {
+	t.Helper()
+
 	client := mcp.NewClient(&mcp.Implementation{Name: "end-to-end", Version: "test"}, nil)
 	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{
-		Endpoint:   s.url + "/mcp",
+		Endpoint:   server.url + "/mcp",
 		HTTPClient: &http.Client{Transport: mcpTokenTransport{}},
 	}, nil)
 	require.NoError(t, err)
 
-	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_stuck_pull_requests"})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: arguments})
 	require.NoError(t, err)
 	require.NoError(t, session.Close())
 	require.False(t, result.IsError, "content: %v", result.Content)
@@ -435,10 +446,8 @@ func (s *teampulseServer) listStuckPullRequests(t *testing.T) []stuckPullRequest
 	raw, err := json.Marshal(result.StructuredContent)
 	require.NoError(t, err)
 
-	var output struct {
-		PullRequests []stuckPullRequest `json:"pull_requests"`
-	}
+	var output T
 	require.NoError(t, json.Unmarshal(raw, &output))
 
-	return output.PullRequests
+	return output
 }
