@@ -33,6 +33,7 @@ flowchart LR
 
 - The **collector** searches `is:pr <scope> updated:<from>..<to>` one week at a time (GitHub caps a search at 1,000 results) and stores each pull request with its timeline: ready for review, review requests, reviews and their comments, conversation comments, commits, merge, and the CI state of the head commit. A search returns the first 100 timeline items of each pull request. One with more is stored only once its whole timeline is read, on its own at the end of the same sync. The first run reads `history_days` back. Later runs resume where the previous one stopped, every `sync.interval` or when **Sync now** is pressed. A finishing check does not change the `updated` date of its pull request, so each sync ends by reading the CI state of the other open pull requests, 100 per query.
 - **GitHub's rate limit** is shared by every token of your account (5,000 GraphQL points an hour), so teampulse spends it carefully. Each search first asks for a one-point count and only fetches when something changed, sized to what it found, so a quiet 15-minute sync costs a point per scope, plus one per 100 open pull requests for their CI state. A pull request with more than 100 timeline items costs one more point per 100 items each time it changes. It reads the budget GitHub reports with every reply and pauses once less than `github.rate_limit_reserve_percent` is left, leaving the rest to your other tools. When GitHub refuses a query anyway, it waits for the time GitHub asks for. A paused sync shows **Paused until** in the top bar and resumes where it stopped.
+- A token GitHub rejects, or that lacks a permission, is a failure and not a pause: the top bar shows **Sync failed**, and the next sync tries again.
 - With `scope: viewer`, the collector asks GitHub at the start of every sync which repositories the token can reach. It syncs `user:<you>`, one `org:<name>` per organization you belong to, and a `repo:<owner/name>` for each remaining repository you own or collaborate on. Every scope keeps its own sync progress, so a newly discovered repository gets a full history backfill while known ones resume where they stopped.
 - The **webhook** (optional) refetches the one pull request a `pull_request`, `pull_request_review`, `pull_request_review_comment`, `issue_comment` or `check_suite` delivery is about, so pages stay current between syncs.
 - **insight** is pure Go over the stored pull requests: phases of a pull request, what an open one waits for, per-person and per-repository stats, ranking, medians and check-ins.
@@ -169,6 +170,20 @@ For a local client such as Claude Code:
 claude mcp add --transport http teampulse http://localhost:8080/mcp --header "Authorization: Bearer $TOKEN"
 ```
 
+### Health and metrics
+
+Two URLs for monitoring tools, as open as the pages. They never return a name, a repository or the detail of an error, which is in the logs instead.
+
+| URL | Answers |
+|---|---|
+| `GET /healthz` | `200` when the database can be read, `503` when it can't. It does not depend on GitHub or on the sync, so restarting teampulse on a `503` never turns a GitHub outage into a restart loop |
+| `GET /metrics` | `teampulse_last_successful_sync_timestamp_seconds`, in the Prometheus text format: when the last sync that completed for every scope finished, as a Unix timestamp. `503` without any metric when the database can't be read |
+
+- A failed or paused sync does not change the value, and a restart keeps it. Its age is `time() - teampulse_last_successful_sync_timestamp_seconds`.
+- The metric has no value until a sync succeeds, on a new database and after an upgrade from a version that did not record it. An alert on the age alone stays silent then, so combine it with `absent()`.
+- A pull request that [can't be read](#limits) does not fail the sync, so it does not hold the value back.
+- Each request opens the database file again, and gives up after 2 seconds.
+
 ## Development
 
 ```sh
@@ -198,3 +213,4 @@ To change the database schema, add the next numbered file to `internal/store/mig
 | `internal/web` | Handlers, templ pages, vendored htmx |
 | `internal/mcpserver` | MCP tools over streamable HTTP, bearer token check |
 | `internal/webhook` | Signature check and event routing |
+| `internal/health` | `/healthz` and `/metrics` |

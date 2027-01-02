@@ -86,6 +86,87 @@ func (mr *MockSourceMockRecorder) ListPullRequests(ctx, scope, from, to any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListPullRequests", reflect.TypeOf((*MockSource)(nil).ListPullRequests), ctx, scope, from, to)
 }
 
+// MockProgressStore is a mock of ProgressStore interface.
+type MockProgressStore struct {
+	ctrl     *gomock.Controller
+	recorder *MockProgressStoreMockRecorder
+	isgomock struct{}
+}
+
+// MockProgressStoreMockRecorder is the mock recorder for MockProgressStore.
+type MockProgressStoreMockRecorder struct {
+	mock *MockProgressStore
+}
+
+// NewMockProgressStore creates a new mock instance.
+func NewMockProgressStore(ctrl *gomock.Controller) *MockProgressStore {
+	mock := &MockProgressStore{ctrl: ctrl}
+	mock.recorder = &MockProgressStoreMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockProgressStore) EXPECT() *MockProgressStoreMockRecorder {
+	return m.recorder
+}
+
+// GetSyncedUntil mocks base method.
+func (m *MockProgressStore) GetSyncedUntil(ctx context.Context, scope string) (time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetSyncedUntil", ctx, scope)
+	ret0, _ := ret[0].(time.Time)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetSyncedUntil indicates an expected call of GetSyncedUntil.
+func (mr *MockProgressStoreMockRecorder) GetSyncedUntil(ctx, scope any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSyncedUntil", reflect.TypeOf((*MockProgressStore)(nil).GetSyncedUntil), ctx, scope)
+}
+
+// UpdateListedScopes mocks base method.
+func (m *MockProgressStore) UpdateListedScopes(ctx context.Context, scopes []string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateListedScopes", ctx, scopes)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateListedScopes indicates an expected call of UpdateListedScopes.
+func (mr *MockProgressStoreMockRecorder) UpdateListedScopes(ctx, scopes any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateListedScopes", reflect.TypeOf((*MockProgressStore)(nil).UpdateListedScopes), ctx, scopes)
+}
+
+// UpsertLastSuccessfulSync mocks base method.
+func (m *MockProgressStore) UpsertLastSuccessfulSync(ctx context.Context, finishedAt time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertLastSuccessfulSync", ctx, finishedAt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertLastSuccessfulSync indicates an expected call of UpsertLastSuccessfulSync.
+func (mr *MockProgressStoreMockRecorder) UpsertLastSuccessfulSync(ctx, finishedAt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertLastSuccessfulSync", reflect.TypeOf((*MockProgressStore)(nil).UpsertLastSuccessfulSync), ctx, finishedAt)
+}
+
+// UpsertSyncedRange mocks base method.
+func (m *MockProgressStore) UpsertSyncedRange(ctx context.Context, scope string, read model.SyncedRange) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertSyncedRange", ctx, scope, read)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertSyncedRange indicates an expected call of UpsertSyncedRange.
+func (mr *MockProgressStoreMockRecorder) UpsertSyncedRange(ctx, scope, read any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertSyncedRange", reflect.TypeOf((*MockProgressStore)(nil).UpsertSyncedRange), ctx, scope, read)
+}
+
 // MockStore is a mock of Store interface.
 type MockStore struct {
 	ctrl     *gomock.Controller
@@ -212,6 +293,20 @@ func (mr *MockStoreMockRecorder) UpdateOpenPullRequestChecks(ctx, checks any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateOpenPullRequestChecks", reflect.TypeOf((*MockStore)(nil).UpdateOpenPullRequestChecks), ctx, checks)
 }
 
+// UpsertLastSuccessfulSync mocks base method.
+func (m *MockStore) UpsertLastSuccessfulSync(ctx context.Context, finishedAt time.Time) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertLastSuccessfulSync", ctx, finishedAt)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertLastSuccessfulSync indicates an expected call of UpsertLastSuccessfulSync.
+func (mr *MockStoreMockRecorder) UpsertLastSuccessfulSync(ctx, finishedAt any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertLastSuccessfulSync", reflect.TypeOf((*MockStore)(nil).UpsertLastSuccessfulSync), ctx, finishedAt)
+}
+
 // UpsertPullRequests mocks base method.
 func (m *MockStore) UpsertPullRequests(ctx context.Context, prs []*model.PullRequest) error {
 	m.ctrl.T.Helper()
@@ -290,4 +385,42 @@ func (m *MockretryLater) RetryAt() time.Time {
 func (mr *MockretryLaterMockRecorder) RetryAt() *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RetryAt", reflect.TypeOf((*MockretryLater)(nil).RetryAt))
+}
+
+// MocktokenRefusal is a mock of tokenRefusal interface.
+type MocktokenRefusal struct {
+	ctrl     *gomock.Controller
+	recorder *MocktokenRefusalMockRecorder
+	isgomock struct{}
+}
+
+// MocktokenRefusalMockRecorder is the mock recorder for MocktokenRefusal.
+type MocktokenRefusalMockRecorder struct {
+	mock *MocktokenRefusal
+}
+
+// NewMocktokenRefusal creates a new mock instance.
+func NewMocktokenRefusal(ctrl *gomock.Controller) *MocktokenRefusal {
+	mock := &MocktokenRefusal{ctrl: ctrl}
+	mock.recorder = &MocktokenRefusalMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MocktokenRefusal) EXPECT() *MocktokenRefusalMockRecorder {
+	return m.recorder
+}
+
+// IsTokenRefused mocks base method.
+func (m *MocktokenRefusal) IsTokenRefused() bool {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IsTokenRefused")
+	ret0, _ := ret[0].(bool)
+	return ret0
+}
+
+// IsTokenRefused indicates an expected call of IsTokenRefused.
+func (mr *MocktokenRefusalMockRecorder) IsTokenRefused() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsTokenRefused", reflect.TypeOf((*MocktokenRefusal)(nil).IsTokenRefused))
 }

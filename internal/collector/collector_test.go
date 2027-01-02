@@ -121,6 +121,11 @@ func TestCollector_Sync(t *testing.T) {
 			source, store := NewMockSource(ctrl), NewMockStore(ctrl)
 			store.EXPECT().UpdateListedScopes(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 			c.setup(source, store)
+
+			if c.wantErr == nil {
+				store.EXPECT().UpsertLastSuccessfulSync(gomock.Any(), now).Return(nil)
+			}
+
 			collector := NewCollector(source, store, c.scopes,
 				WithHistory(10*24*time.Hour), WithClock(func() time.Time { return now }))
 
@@ -173,6 +178,16 @@ func TestCollector_Sync_missingReviewedCode(t *testing.T) {
 			wantErr: rateLimitedError{resetAt: resetAt},
 		},
 		{
+			name: "Error refused token fails the sync",
+			setup: func(source *MockSource, store *MockStore) {
+				store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(refs, nil)
+				store.EXPECT().ListUnreadPullRequests(gomock.Any()).Return(nil, nil)
+				store.EXPECT().UpsertUnreadPullRequest(gomock.Any(), refs[0]).Return(nil)
+				source.EXPECT().GetPullRequest(gomock.Any(), "acme/gone", 1).Return(nil, tokenRefusedError{})
+			},
+			wantErr: tokenRefusedError{},
+		},
+		{
 			name: "Error listing fails",
 			setup: func(_ *MockSource, store *MockStore) {
 				store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(nil, errStore)
@@ -188,6 +203,11 @@ func TestCollector_Sync_missingReviewedCode(t *testing.T) {
 			source, store := NewMockSource(ctrl), NewMockStore(ctrl)
 			store.EXPECT().UpdateListedScopes(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 			c.setup(source, store)
+
+			if c.wantErr == nil {
+				store.EXPECT().UpsertLastSuccessfulSync(gomock.Any(), gomock.Any()).Return(nil)
+			}
+
 			collector := NewCollector(source, store, func(context.Context) ([]string, error) { return nil, nil })
 
 			got, err := collector.Sync(t.Context())
@@ -203,6 +223,12 @@ type rateLimitedError struct{ resetAt time.Time }
 func (e rateLimitedError) Error() string { return "rate limited" }
 
 func (e rateLimitedError) RetryAt() time.Time { return e.resetAt }
+
+type tokenRefusedError struct{}
+
+func (tokenRefusedError) Error() string { return "token refused" }
+
+func (tokenRefusedError) IsTokenRefused() bool { return true }
 
 func TestCollector_runOnce(t *testing.T) {
 	t.Parallel()

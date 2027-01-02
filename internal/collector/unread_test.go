@@ -112,6 +112,7 @@ func TestCollector_Sync_unread(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	source, store := NewMockSource(ctrl), NewMockStore(ctrl)
 	store.EXPECT().UpdateListedScopes(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	store.EXPECT().UpsertLastSuccessfulSync(gomock.Any(), gomock.Any()).Return(nil)
 	store.EXPECT().ListUnreadPullRequests(gomock.Any()).Return([]model.PullRequestRef{gone, renamed}, nil)
 	store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).
 		Return([]model.PullRequestRef{gone, reviewed}, nil)
