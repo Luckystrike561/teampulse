@@ -1,6 +1,7 @@
 package github
 
 import (
+	"bytes"
 	"errors"
 	"net/http"
 	"strconv"
@@ -116,6 +117,22 @@ func (c *Client) blockUntilRetry(header http.Header) error {
 	c.blockedUntil = until
 
 	return &RateLimitError{ResetAt: until}
+}
+
+// isRateLimit tells a rate limit from a missing permission, since GitHub
+// answers 403 to both. The usual rate limit headers, with points left, come
+// with a missing permission too. A secondary limit may have only its message.
+func isRateLimit(resp *http.Response, body []byte) bool {
+	switch resp.StatusCode {
+	case http.StatusTooManyRequests:
+		return true
+	case http.StatusForbidden:
+		return resp.Header.Get("Retry-After") != "" ||
+			resp.Header.Get("X-Ratelimit-Remaining") == "0" ||
+			bytes.Contains(bytes.ToLower(body), []byte("secondary rate limit"))
+	default:
+		return false
+	}
 }
 
 func rateLimitOf(header http.Header) (RateLimit, bool) {
