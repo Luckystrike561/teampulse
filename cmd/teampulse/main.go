@@ -18,6 +18,7 @@ import (
 	"github.com/Luckystrike561/teampulse/internal/collector"
 	"github.com/Luckystrike561/teampulse/internal/config"
 	"github.com/Luckystrike561/teampulse/internal/github"
+	"github.com/Luckystrike561/teampulse/internal/health"
 	"github.com/Luckystrike561/teampulse/internal/mcpserver"
 	"github.com/Luckystrike561/teampulse/internal/store"
 	"github.com/Luckystrike561/teampulse/internal/web"
@@ -107,6 +108,7 @@ func newMux(cfg *config.Config, db *store.Store, sync *collector.Collector) (*ht
 
 	mux := http.NewServeMux()
 	server.Routes(mux)
+	health.NewServer(db).Routes(mux)
 
 	if cfg.Server.WebhookSecret != "" {
 		mux.Handle("POST /webhook", webhook.NewHandler(sync, cfg.Server.WebhookSecret))

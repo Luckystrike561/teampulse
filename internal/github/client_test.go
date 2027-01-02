@@ -17,6 +17,11 @@ import (
 	"github.com/Luckystrike561/teampulse/internal/model"
 )
 
+const (
+	permissionReply     = `{"message":"Resource not accessible by personal access token","status":"403"}`
+	secondaryLimitReply = `{"message":"You have exceeded a secondary rate limit. Please wait a few minutes."}`
+)
+
 func parseTime(t *testing.T, value string) time.Time {
 	t.Helper()
 
@@ -164,7 +169,12 @@ func TestClient_ListPullRequests_errors(t *testing.T) {
 		body    string
 		wantErr error
 	}{
-		{name: "Error secondary rate limit", status: http.StatusForbidden, wantErr: ErrRateLimited},
+		{
+			name:    "Error secondary rate limit",
+			status:  http.StatusForbidden,
+			body:    secondaryLimitReply,
+			wantErr: ErrRateLimited,
+		},
 		{
 			name:    "Error GraphQL rate limit",
 			status:  http.StatusOK,
@@ -286,6 +296,95 @@ func TestClient_rateLimit_retryAfter(t *testing.T) {
 	var rateLimitErr *RateLimitError
 	require.ErrorAs(t, err, &rateLimitErr)
 	assert.WithinDuration(t, before.Add(2*time.Minute), rateLimitErr.RetryAt(), 5*time.Second)
+}
+
+func TestClient_rateLimit_withoutRetryTime(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{name: "Error secondary rate limit with points left", status: http.StatusForbidden, body: secondaryLimitReply},
+		{name: "Error too many requests without a reason", status: http.StatusTooManyRequests},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			calls := 0
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls++
+
+				writePointsLeft(w.Header())
+				w.WriteHeader(c.status)
+				_, _ = w.Write([]byte(c.body))
+			}))
+			defer server.Close()
+
+			client := NewClient("token", WithEndpoint(server.URL))
+			before := time.Now()
+			_, _ = client.ListPullRequests(t.Context(), "org:acme", before, before)
+
+			_, err := client.ListPullRequests(t.Context(), "org:acme", before, before)
+
+			assert.Equal(t, 1, calls, "the second query waits")
+
+			var rateLimitErr *RateLimitError
+			require.ErrorAs(t, err, &rateLimitErr)
+			assert.WithinDuration(t, before.Add(time.Minute), rateLimitErr.RetryAt(), 5*time.Second)
+		})
+	}
+}
+
+// writePointsLeft sets the headers GitHub sends with every reply, refused or
+// not, while the primary rate limit is far from spent.
+func writePointsLeft(header http.Header) {
+	header.Set("X-Ratelimit-Limit", "5000")
+	header.Set("X-Ratelimit-Remaining", "4999")
+	header.Set("X-Ratelimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+}
+
+func TestClient_missingPermissionIsNotARateLimit(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name         string
+		writeHeaders func(http.Header)
+	}{
+		{name: "Error with points left", writeHeaders: writePointsLeft},
+		{name: "Error without rate limit headers", writeHeaders: func(http.Header) {}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			calls := 0
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls++
+
+				c.writeHeaders(w.Header())
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(permissionReply))
+			}))
+			defer server.Close()
+
+			client := NewClient("token", WithEndpoint(server.URL))
+
+			for range 2 {
+				_, err := client.ListPullRequests(t.Context(), "org:acme", time.Now(), time.Now())
+
+				assert.NotErrorIs(t, err, ErrRateLimited)
+				assert.ErrorContains(t, err, "403 Forbidden")
+				assert.ErrorContains(t, err, "Resource not accessible by personal access token")
+			}
+
+			assert.Equal(t, 2, calls, "the first refusal does not hold back the second query")
+		})
+	}
 }
 
 func TestClient_ListOpenPullRequestChecks(t *testing.T) {

@@ -310,7 +310,8 @@ func TestHistory_databaseOfThePreviousVersionProvesOnlyWhatIsReadAfterTheUpgrade
 
 	conn, err := sql.Open("sqlite", "file:"+team.path)
 	require.NoError(t, err)
-	_, err = conn.ExecContext(t.Context(), "DROP TABLE scope_histories; PRAGMA user_version = 3;")
+	_, err = conn.ExecContext(t.Context(),
+		"DROP TABLE last_successful_syncs; DROP TABLE scope_histories; PRAGMA user_version = 3;")
 	require.NoError(t, err)
 	require.NoError(t, conn.Close())
 

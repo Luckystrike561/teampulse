@@ -267,6 +267,25 @@ func (e *partialReplyError) decodeNodes(ctx context.Context, ids []string, into 
 	return nil
 }
 
+// statusError is a reply whose status says the query was not answered, for
+// another reason than a rate limit.
+type statusError struct {
+	status string
+	detail []byte
+	code   int
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("couldn't query GitHub: %s: %s", e.status, e.detail)
+}
+
+// IsTokenRefused reports whether GitHub doesn't accept the token, or not
+// with the permissions it has. What the query asked for is not the cause:
+// GitHub answers 200 with an error in the body when it is.
+func (e *statusError) IsTokenRefused() bool {
+	return e.code == http.StatusUnauthorized || e.code == http.StatusForbidden
+}
+
 type graphqlReply struct {
 	Data   json.RawMessage `json:"data"`
 	Errors []graphqlError  `json:"errors"`
@@ -307,14 +326,13 @@ func (c *Client) do(ctx context.Context, query string, vars map[string]any, into
 }
 
 func decodeReply(resp *http.Response, into any) error {
-	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-		return ErrRateLimited
-	}
-
 	if resp.StatusCode != http.StatusOK {
 		detail, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+		if isRateLimit(resp, detail) {
+			return ErrRateLimited
+		}
 
-		return fmt.Errorf("couldn't query GitHub: %s: %s", resp.Status, bytes.TrimSpace(detail))
+		return &statusError{status: resp.Status, code: resp.StatusCode, detail: bytes.TrimSpace(detail)}
 	}
 
 	var reply graphqlReply

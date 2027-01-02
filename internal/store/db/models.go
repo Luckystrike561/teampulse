@@ -4,6 +4,11 @@
 
 package db
 
+type LastSuccessfulSync struct {
+	ID         int64
+	FinishedAt int64
+}
+
 type PullRequest struct {
 	ID           string
 	Repo         string

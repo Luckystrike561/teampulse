@@ -292,7 +292,7 @@ func TestOpen_MigratesSchema1DatabaseWithoutLosingRows(t *testing.T) {
 	openAndClose(t, path, migrations)
 
 	assert.Equal(t, before, listStoredRows(t, path))
-	assert.Equal(t, []string{"4"}, listStrings(t, path, "SELECT user_version FROM pragma_user_version"))
+	assert.Equal(t, []string{"5"}, listStrings(t, path, "SELECT user_version FROM pragma_user_version"))
 }
 
 // createSchema2Database restores a dump of a database the last version
@@ -326,9 +326,9 @@ func TestOpen_MigratesSchema2DatabaseWithoutLosingRows(t *testing.T) {
 		"only the open pull requests are read again")
 }
 
-// TestOpen_ReadsOpenPullRequestsAgainAfterADowngrade undoes the fourth
-// and third migrations by hand, as someone going back to the version before
-// the third one does.
+// TestOpen_ReadsOpenPullRequestsAgainAfterADowngrade undoes the migrations
+// from the third one on by hand, as someone going back to the version before
+// it does.
 func TestOpen_ReadsOpenPullRequestsAgainAfterADowngrade(t *testing.T) {
 	t.Parallel()
 
@@ -339,7 +339,8 @@ func TestOpen_ReadsOpenPullRequestsAgainAfterADowngrade(t *testing.T) {
 	conn, err := sql.Open("sqlite", "file:"+path)
 	require.NoError(t, err)
 	_, err = conn.ExecContext(t.Context(),
-		"DROP TABLE scope_histories; DROP TABLE unread_pull_requests; PRAGMA user_version = 2;")
+		`DROP TABLE last_successful_syncs; DROP TABLE scope_histories; DROP TABLE unread_pull_requests;
+		PRAGMA user_version = 2;`)
 	require.NoError(t, err)
 	require.NoError(t, conn.Close())
 	assert.Equal(t, schema, listSchema(t, path))
@@ -384,8 +385,8 @@ func TestOpen_MigratesSchema3DatabaseWithoutLosingRowsOrClaimingHistory(t *testi
 	assert.Empty(t, listStrings(t, path, "SELECT scope FROM scope_histories"))
 }
 
-// TestOpen_ForgetsProvenHistoryAfterADowngrade undoes the fourth migration by
-// hand, as someone going back to the previous version does.
+// TestOpen_ForgetsProvenHistoryAfterADowngrade undoes the migrations from the
+// fourth one on by hand, as someone going back to the version before it does.
 func TestOpen_ForgetsProvenHistoryAfterADowngrade(t *testing.T) {
 	t.Parallel()
 
@@ -395,7 +396,8 @@ func TestOpen_ForgetsProvenHistoryAfterADowngrade(t *testing.T) {
 
 	conn, err := sql.Open("sqlite", "file:"+path)
 	require.NoError(t, err)
-	_, err = conn.ExecContext(t.Context(), "DROP TABLE scope_histories; PRAGMA user_version = 3;")
+	_, err = conn.ExecContext(t.Context(),
+		"DROP TABLE last_successful_syncs; DROP TABLE scope_histories; PRAGMA user_version = 3;")
 	require.NoError(t, err)
 	require.NoError(t, conn.Close())
 	assert.Equal(t, schema, listSchema(t, path))
@@ -405,6 +407,64 @@ func TestOpen_ForgetsProvenHistoryAfterADowngrade(t *testing.T) {
 
 	assert.Equal(t, rows, listStoredRows(t, path))
 	assert.Empty(t, listStrings(t, path, "SELECT scope FROM scope_histories"))
+}
+
+// createSchema4Database restores a dump of a database the last version
+// before the fifth migration wrote: the rows of schema 3, and the history of
+// two scopes, one of them not caught up.
+func createSchema4Database(t *testing.T) string {
+	t.Helper()
+
+	dump, err := os.ReadFile("testdata/schema_4.sql")
+	require.NoError(t, err)
+
+	return restoreDatabase(t, string(dump))
+}
+
+func listScopeHistoryRows(t *testing.T, path string) []string {
+	t.Helper()
+
+	return listStrings(t, path,
+		"SELECT concat_ws('|', scope, since, until, is_caught_up, is_listed) FROM scope_histories ORDER BY 1")
+}
+
+// TestOpen_MigratesSchema4DatabaseAndBack also undoes the fifth migration by
+// hand, as someone going back to the previous version does.
+func TestOpen_MigratesSchema4DatabaseAndBack(t *testing.T) {
+	t.Parallel()
+
+	path := createSchema4Database(t)
+	schema, rows := listSchema(t, path), listStoredRows(t, path)
+	unread, histories := listUnreadRows(t, path), listScopeHistoryRows(t, path)
+	require.Len(t, rows, 2+3+1+2)
+	require.Len(t, unread, 1)
+	require.Len(t, histories, 2)
+
+	assertKeepsRows := func() {
+		assert.Equal(t, rows, listStoredRows(t, path))
+		assert.Equal(t, unread, listUnreadRows(t, path))
+		assert.Equal(t, histories, listScopeHistoryRows(t, path))
+	}
+
+	openAndClose(t, path, migrations)
+	openAndClose(t, path, migrations)
+
+	assertKeepsRows()
+	assert.Equal(t, []string{"5"}, listStrings(t, path, "SELECT user_version FROM pragma_user_version"))
+	assert.Empty(t, listStrings(t, path, "SELECT finished_at FROM last_successful_syncs"), "no success is claimed")
+
+	conn, err := sql.Open("sqlite", "file:"+path)
+	require.NoError(t, err)
+	_, err = conn.ExecContext(t.Context(), "DROP TABLE last_successful_syncs; PRAGMA user_version = 4;")
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
+
+	assertKeepsRows()
+	assert.Equal(t, schema, listSchema(t, path))
+
+	openAndClose(t, path, migrations)
+
+	assertKeepsRows()
 }
 
 func TestStore_ListOpenPullRequestsMissingReviewedCode(t *testing.T) {

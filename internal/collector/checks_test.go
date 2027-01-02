@@ -32,6 +32,7 @@ func newChecksMocks(t *testing.T, openIDs []string) (*MockSource, *MockStore) {
 	ctrl := gomock.NewController(t)
 	source, store := NewMockSource(ctrl), NewMockStore(ctrl)
 	store.EXPECT().UpdateListedScopes(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	store.EXPECT().UpsertLastSuccessfulSync(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	store.EXPECT().ListOpenPullRequestsMissingReviewedCode(gomock.Any()).Return(nil, nil).AnyTimes()
 	store.EXPECT().ListUnreadPullRequests(gomock.Any()).Return(nil, nil).AnyTimes()
 	store.EXPECT().ListOpenPullRequestIDs(gomock.Any()).DoAndReturn(func(context.Context) ([]string, error) {

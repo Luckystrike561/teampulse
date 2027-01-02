@@ -20,10 +20,18 @@ import (
 const connectionOptions = "?_txlock=immediate" +
 	"&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 
+// A missing database is an error when reopening it, not a reason to create
+// an empty one.
+const reopenOptions = "?mode=rw&_pragma=busy_timeout(1000)"
+
 // Store reads and writes pull requests.
 type Store struct {
-	conn    *sql.DB
-	queries *db.Queries
+	conn *sql.DB
+	// reopened opens the database file again for every query. conn can't tell
+	// whether the file is usable: it goes on answering from its cache once the
+	// file is deleted or damaged, and one large write keeps it busy for seconds.
+	reopened *sql.DB
+	queries  *db.Queries
 }
 
 // Open opens the SQLite database at path, creating it when missing, and
@@ -45,12 +53,20 @@ func openWithMigrations(ctx context.Context, path string, migrations fs.FS) (*St
 		return nil, errors.Join(err, conn.Close())
 	}
 
-	return &Store{conn: conn, queries: db.New(conn)}, nil
+	reopened, err := sql.Open("sqlite", "file:"+path+reopenOptions)
+	if err != nil {
+		return nil, errors.Join(err, conn.Close())
+	}
+
+	reopened.SetMaxOpenConns(1)
+	reopened.SetMaxIdleConns(0)
+
+	return &Store{conn: conn, reopened: reopened, queries: db.New(conn)}, nil
 }
 
 // Close closes the database.
 func (s *Store) Close() error {
-	return s.conn.Close()
+	return errors.Join(s.reopened.Close(), s.conn.Close())
 }
 
 // UpsertPullRequests stores prs, replacing their timelines and reviewers,

@@ -28,8 +28,22 @@ type Source interface {
 	GetPullRequest(ctx context.Context, repo string, number int) (*model.PullRequest, error)
 }
 
+// ProgressStore persists how far the sync got.
+type ProgressStore interface {
+	GetSyncedUntil(ctx context.Context, scope string) (time.Time, error)
+	// UpsertSyncedRange records how far scope is synced, and since when
+	// without a gap.
+	UpsertSyncedRange(ctx context.Context, scope string, read model.SyncedRange) error
+	// UpdateListedScopes records which scopes the stored history must cover.
+	UpdateListedScopes(ctx context.Context, scopes []string) error
+	// UpsertLastSuccessfulSync records when a sync completed for every scope.
+	UpsertLastSuccessfulSync(ctx context.Context, finishedAt time.Time) error
+}
+
 // Store persists pull requests and how far the sync got.
 type Store interface {
+	ProgressStore
+
 	ListOpenPullRequestsMissingReviewedCode(ctx context.Context) ([]model.PullRequestRef, error)
 	// ListUnreadPullRequests lists the pull requests whose latest timeline
 	// is still to be read whole, in the order to read them.
@@ -43,12 +57,6 @@ type Store interface {
 	// UpsertPullRequests lists those with HasUnreadEvents as unread instead
 	// of storing them, and stops listing the others.
 	UpsertPullRequests(ctx context.Context, prs []*model.PullRequest) error
-	GetSyncedUntil(ctx context.Context, scope string) (time.Time, error)
-	// UpsertSyncedRange records how far scope is synced, and since when
-	// without a gap.
-	UpsertSyncedRange(ctx context.Context, scope string, read model.SyncedRange) error
-	// UpdateListedScopes records which scopes the stored history must cover.
-	UpdateListedScopes(ctx context.Context, scopes []string) error
 }
 
 const (
@@ -71,6 +79,12 @@ const (
 // GitHub again, such as a rate limit.
 type retryLater interface {
 	RetryAt() time.Time
+}
+
+// tokenRefusal is an error from a Source that can be about the token instead
+// of what was asked with it, so that every other query would fail as well.
+type tokenRefusal interface {
+	IsTokenRefused() bool
 }
 
 // Status is the outcome of the latest sync.
@@ -164,7 +178,8 @@ func NewCollector(source Source, store Store, scopes ScopeResolver, opts ...Opti
 // requests whose timeline is not stored whole, and the open ones stored
 // without ReviewedCode, are then read one by one. Last, the CI state of every
 // open pull request this sync has not read is refreshed, since a finishing
-// check does not change the date the search uses. Calls must not overlap.
+// check does not change the date the search uses. Only a sync that did all of
+// this is recorded as successful. Calls must not overlap.
 func (c *Collector) Sync(ctx context.Context) (int, error) {
 	c.forgetReadInSync()
 
@@ -199,7 +214,15 @@ func (c *Collector) Sync(ctx context.Context) (int, error) {
 		return synced, err
 	}
 
-	return synced, c.refreshChecks(ctx)
+	if err := c.refreshChecks(ctx); err != nil {
+		return synced, err
+	}
+
+	if err := c.store.UpsertLastSuccessfulSync(ctx, c.now()); err != nil {
+		return synced, fmt.Errorf("couldn't record the successful sync: %w", err)
+	}
+
+	return synced, nil
 }
 
 // Refresh re-reads one pull request, after a webhook said it changed. When
@@ -353,7 +376,8 @@ func (c *Collector) syncScope(ctx context.Context, scope string) (int, error) {
 // refreshIncomplete skips the pull requests it cannot read, such as those of
 // a deleted repository, so that they never fail the whole sync. Each one it
 // could not read goes after the others, so that the next sync never spends
-// its points on the same ones first.
+// its points on the same ones first. A refused token is not about one pull
+// request, so it does fail the sync.
 func (c *Collector) refreshIncomplete(ctx context.Context) (int, error) {
 	refs, err := c.listIncomplete(ctx)
 	if err != nil {
@@ -369,12 +393,10 @@ func (c *Collector) refreshIncomplete(ctx context.Context) (int, error) {
 			err = c.store.DeleteUnreadPullRequest(ctx, ref)
 		}
 
-		var paused retryLater
-
 		switch {
 		case err == nil:
 			refreshed++
-		case ctx.Err() != nil || errors.As(err, &paused):
+		case ctx.Err() != nil || isAboutEveryQuery(err):
 			return refreshed, err
 		default:
 			slog.WarnContext(ctx, "couldn't refresh incomplete pull request", "error", err,
@@ -383,6 +405,15 @@ func (c *Collector) refreshIncomplete(ctx context.Context) (int, error) {
 	}
 
 	return refreshed, nil
+}
+
+func isAboutEveryQuery(err error) bool {
+	var (
+		paused  retryLater
+		refusal tokenRefusal
+	)
+
+	return errors.As(err, &paused) || (errors.As(err, &refusal) && refusal.IsTokenRefused())
 }
 
 func (c *Collector) listIncomplete(ctx context.Context) ([]model.PullRequestRef, error) {
